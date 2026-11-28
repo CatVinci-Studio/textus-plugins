@@ -28,17 +28,35 @@ export const defaults: Config = {
 };
 // saveGap: a new connection's wait, in minutes, between a save and its
 // sync; Nutstore caps requests per account, so it starts at 3, and with
-// few transfers at once (parallel).
+// few transfers at once (parallel). plainHttp: a server the user runs (a
+// NAS, MinIO at home) is often plain HTTP; a hosted service never is.
 export const providers = {
-  s3: { transport: "s3", endpoint: "", saveGap: 0, parallel: 8 },
-  webdav: { transport: "dav", endpoint: "", saveGap: 0, parallel: 4 },
+  s3: {
+    transport: "s3",
+    endpoint: "",
+    saveGap: 0,
+    parallel: 8,
+    plainHttp: true,
+  },
+  webdav: {
+    transport: "dav",
+    endpoint: "",
+    saveGap: 0,
+    parallel: 4,
+    plainHttp: true,
+  },
   nutstore: {
     transport: "dav",
     endpoint: "https://dav.jianguoyun.com/dav",
     saveGap: 3,
     parallel: 2,
+    plainHttp: false,
   },
 } as const;
+
+/** Whether an address as typed goes in the clear: the form warns. */
+export const unencrypted = (endpoint: string) =>
+  /^http:\/\//i.test(endpoint.trim());
 
 export function relativePath(value: string): boolean {
   return (
@@ -92,8 +110,10 @@ export function normalizeConfig(
   } catch {
     throw new SyncError("invalidEndpoint");
   }
+  // As typed: an http:// address is never made https://, nor the reverse.
+  const scheme = url.protocol === "https:" || (spec.plainHttp && url.protocol === "http:");
   if (
-    url.protocol !== "https:" ||
+    !scheme ||
     url.username ||
     url.password ||
     url.search ||

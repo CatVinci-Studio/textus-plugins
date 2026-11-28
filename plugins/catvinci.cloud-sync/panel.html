@@ -228,8 +228,17 @@
             </div>
             <input id="provider" type="hidden" value="s3" />
             <div class="tx-row" id="endpoint-field">
-              <label for="endpoint" data-t="endpoint"></label
-              ><input
+              <div class="row-text">
+                <label for="endpoint" data-t="endpoint"></label>
+                <p
+                  id="endpoint-warning"
+                  class="hint"
+                  data-t="plainHttpWarning"
+                  role="status"
+                  hidden
+                ></p>
+              </div>
+              <input
                 id="endpoint"
                 type="url"
                 inputmode="url"
@@ -237,6 +246,7 @@
                 spellcheck="false"
                 autocapitalize="off"
                 autocorrect="off"
+                aria-describedby="endpoint-warning"
               />
             </div>
             <div class="tx-row" id="bucket-field">

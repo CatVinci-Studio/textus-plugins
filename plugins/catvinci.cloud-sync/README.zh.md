@@ -2,7 +2,7 @@
 
 通过你自己的 S3 兼容存储、WebDAV 或坚果云，让一个文件夹在几台电脑上保持一致；云端保留历史版本，也可以选择在文件离开设备前先加密。
 
-打开端到端加密后，服务商既看不到文件内容，也看不到文件名。需要 Textus 1.4.1 或更新版本。
+打开端到端加密后，服务商既看不到文件内容，也看不到文件名。需要 Textus 1.4.9 或更新版本。
 
 ## 开始使用
 
@@ -50,7 +50,7 @@
 也不会列出。
 
 **权限**：读写打开的文件夹（扫描和写入同步下来的文件）；连接任意网站（只连接你填写的
-HTTPS 服务器）。没有统计、遥测、远程代码或自动更新。
+服务器）。没有统计、遥测、远程代码或自动更新。
 
 ## 同步行为
 
@@ -120,8 +120,12 @@ core-plugins、types 这几个 `.json`）；`workspace.json` 这类每台设备�
 该协议不保证识别服务商回放的旧合法密文，也不保护已被入侵的设备。
 实现已做互操作和篡改测试，尚未接受独立安全审计。
 
-请使用私有存储；网络传输继续使用 HTTPS。
+请使用私有存储；网络传输使用 HTTPS，除非你填的是 `http://` 地址。
 访问账号需要专用同步目录的读写和删除权限，删除用于清理临时文件和锁。
+
+自己网络里的 WebDAV 或 S3 兼容服务器（NAS、MinIO）可以填 `http://` 地址。地址按你填的保存，
+不会被改成 `https://`；输入框下会提示：这时账号密码和文件都以明文传输，只应在你信任的网络中使用。
+服务器若把 `https://` 请求转到 `http://`，不会跟随。坚果云始终使用 HTTPS。
 
 ## 把目录改为加密
 
@@ -163,6 +167,7 @@ core-plugins、types 这几个 `.json`）；`workspace.json` 这类每台设备�
 
 ## 更新日志
 
+- **0.11.0** - A WebDAV or S3-compatible server can have a plain `http://` address, such as a NAS at home: a line under the address warns that the password and files then travel unencrypted. An `http://` address is never changed to `https://`, and a redirect from `https://` to `http://` is refused. Needs Textus 1.4.9.
 - **0.10.0** - On iPhone, iPad and Android phones (Textus 1.4.7 or later): it syncs when the folder opens, when you come back to Textus and after you save, never in the background. **Copy Setup Code** carries a connection to another device without its account, keys or password. Disconnecting forgets the folder's sync record too, so connecting again starts with a first sync, which deletes nothing.
 - **0.8.1** - A file over 128 MiB no longer stops the whole sync: it stays where it is on every device and is listed under the status. A conflict copy opens from the page with a click. Ready for phones, not offered there yet: a sync when a folder opens and when you come back to Textus, none in the background; settings that survive an iPhone update; a smaller largest file and fewer transfers at once; deleted files kept in "Sync trash/" where there is no system Trash.
 - **0.8.0** - Safer when a sync is cut short: a lock this device left (Textus closed or stopped mid-sync) is taken back by its next sync without asking; another device's lock still needs **Recover stale lock**. A sync that would delete many files from the cloud stops and asks first, and a folder where suddenly nothing is found is taken as unreadable, not emptied. A file the system Trash refuses no longer stops the whole sync: it stays in place and is tried again. The first sync after a restart reads only the files changed meanwhile, not the whole folder. Its page is in every language Textus speaks. Its pickers keep Textus's own height.

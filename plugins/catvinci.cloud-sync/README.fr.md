@@ -3,7 +3,7 @@
 Gardez un dossier identique sur vos ordinateurs grâce à votre propre stockage compatible S3, WebDAV ou Nutstore, avec les versions précédentes gardées dans le cloud et, si vous le choisissez, un chiffrement avant que rien ne quitte chaque appareil.
 
 Avec le chiffrement de bout en bout activé, le service de stockage ne voit ni le contenu de vos fichiers ni leurs noms.
-Synchro cloud demande Textus 1.4.1 ou plus récent.
+Synchro cloud demande Textus 1.4.9 ou plus récent.
 
 ## Pour commencer
 
@@ -63,7 +63,7 @@ change n’entre dans l’historique qu’à la synchro 0.5 suivante, et ses pro
 suppressions ne sont pas listées d’ici là.
 
 **Autorisations :** lire et écrire le dossier ouvert (pour le parcourir et appliquer ce qui
-descend), et joindre n’importe quel site (seulement le serveur HTTPS que vous saisissez). Aucune
+descend), et joindre n’importe quel site (seulement le serveur que vous saisissez). Aucune
 télémétrie, statistique d’usage, code distant ni mise à jour automatique.
 
 ## Détails
@@ -149,7 +149,7 @@ les blocs communs sont réutilisés ; les ETags ne sont pas pris pour des emprei
   en place un fichier supprimé ailleurs.
 
 Avec **Chiffrement de bout en bout** activé, le contenu et les noms de fichiers sont chiffrés avant l’envoi ;
-dans tous les cas, tout circule en HTTPS.
+dans tous les cas, tout circule en HTTPS, sauf si vous saisissez une adresse `http://`.
 Utilisez un bucket S3 ou un dossier WebDAV privé. Le compte du service
 a besoin des droits de lecture, d’écriture et de suppression dans le dossier distant qui lui est dédié
 (la suppression sert aux objets temporaires et aux verrous).
@@ -319,6 +319,7 @@ et `THIRD_PARTY_NOTICES.md`. La conception du stockage s’est inspirée de
 
 ## Changements
 
+- **0.11.0** - A WebDAV or S3-compatible server can have a plain `http://` address, such as a NAS at home: a line under the address warns that the password and files then travel unencrypted. An `http://` address is never changed to `https://`, and a redirect from `https://` to `http://` is refused. Needs Textus 1.4.9.
 - **0.10.0** - On iPhone, iPad and Android phones (Textus 1.4.7 or later): it syncs when the folder opens, when you come back to Textus and after you save, never in the background. **Copy Setup Code** carries a connection to another device without its account, keys or password. Disconnecting forgets the folder's sync record too, so connecting again starts with a first sync, which deletes nothing.
 - **0.8.1** - A file over 128 MiB no longer stops the whole sync: it stays where it is on every device and is listed under the status. A conflict copy opens from the page with a click. Ready for phones, not offered there yet: a sync when a folder opens and when you come back to Textus, none in the background; settings that survive an iPhone update; a smaller largest file and fewer transfers at once; deleted files kept in "Sync trash/" where there is no system Trash.
 - **0.8.0** - Safer when a sync is cut short: a lock this device left (Textus closed or stopped mid-sync) is taken back by its next sync without asking; another device's lock still needs **Recover stale lock**. A sync that would delete many files from the cloud stops and asks first, and a folder where suddenly nothing is found is taken as unreadable, not emptied. A file the system Trash refuses no longer stops the whole sync: it stays in place and is tried again. The first sync after a restart reads only the files changed meanwhile, not the whole folder. Its page is in every language Textus speaks. Its pickers keep Textus's own height.

@@ -3,6 +3,7 @@ import {
   inScope,
   normalizeConfig,
   relativePath,
+  unencrypted,
   withConnection,
 } from "./config";
 import { parseManifest } from "./content";
@@ -23,7 +24,8 @@ describe("connection and data boundaries", () => {
     });
   });
   it.each([
-    "http://example.com",
+    "ftp://example.com",
+    "http://user:secret@192.168.1.20",
     "https://user:secret@example.com",
     "https://example.com?secret=x",
     "https://example.com/#x",
@@ -32,6 +34,38 @@ describe("connection and data boundaries", () => {
     expect(() => normalizeConfig({ provider: "webdav", endpoint })).toThrow(
       "invalidEndpoint",
     );
+  });
+  it("keeps a plain http:// address as typed for a server the user runs", () => {
+    expect(
+      normalizeConfig({
+        provider: "webdav",
+        endpoint: " http://192.168.1.20:5005/dav/ ",
+      }).endpoint,
+    ).toBe("http://192.168.1.20:5005/dav");
+    expect(
+      normalizeConfig({
+        provider: "s3",
+        endpoint: "http://minio.lan:9000",
+        bucket: "notes",
+      }).endpoint,
+    ).toBe("http://minio.lan:9000");
+    // https stays https: neither is ever turned into the other.
+    expect(
+      normalizeConfig({ provider: "webdav", endpoint: "https://nas.lan/dav" })
+        .endpoint,
+    ).toBe("https://nas.lan/dav");
+    // A hosted service keeps its own HTTPS address.
+    expect(
+      normalizeConfig({ provider: "nutstore", endpoint: "http://x.lan" })
+        .endpoint,
+    ).toBe("https://dav.jianguoyun.com/dav");
+  });
+  it("warns of exactly the addresses that travel unencrypted", () => {
+    expect(unencrypted("http://192.168.1.20/dav")).toBe(true);
+    expect(unencrypted("  HTTP://nas.lan")).toBe(true);
+    expect(unencrypted("https://nas.lan")).toBe(false);
+    expect(unencrypted("http")).toBe(false);
+    expect(unencrypted("")).toBe(false);
   });
   it.each([
     "../x",

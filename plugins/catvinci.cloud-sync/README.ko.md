@@ -3,7 +3,7 @@
 내 S3 호환 저장소, WebDAV 또는 Nutstore를 거쳐 여러 컴퓨터의 폴더를 똑같이 유지합니다. 이전 버전은 클라우드에 보관되고, 원하면 각 기기를 떠나기 전에 암호화합니다.
 
 종단 간 암호화를 켜면 저장소 서비스는 파일 내용도, 파일 이름도 볼 수 없습니다.
-클라우드 동기화에는 Textus 1.4.1 이상이 필요합니다.
+클라우드 동기화에는 Textus 1.4.9 이상이 필요합니다.
 
 ## 시작하기
 
@@ -63,7 +63,7 @@ iPhone, iPad, Android 휴대폰(Textus 1.4.7 이상)에서는 폴더를 열 때,
 목록에 나오지 않습니다.
 
 **권한:** 열린 폴더의 읽기와 쓰기(폴더를 살펴보고 내려받은 내용을 적용하기 위해),
-모든 웹사이트 접근(입력한 HTTPS 서버에만 씀). 사용 통계 수집, 분석, 원격 코드,
+모든 웹사이트 접근(입력한 서버에만 씀). 사용 통계 수집, 분석, 원격 코드,
 자동 업데이트는 없습니다.
 
 ## 자세히
@@ -149,7 +149,7 @@ SHA-256 해시와 마지막으로 성공한 동기화를 보고 어느 쪽이 �
   다른 곳에서 삭제된 파일을 다시 올려 놓습니다.
 
 **종단 간 암호화**를 켜면 내용과 파일 이름을 업로드하기 전에 암호화합니다.
-어느 쪽이든 모든 데이터는 HTTPS로 전송됩니다.
+어느 쪽이든 `http://` 주소를 입력하지 않는 한 모든 데이터는 HTTPS로 전송됩니다.
 비공개 S3 버킷이나 WebDAV 폴더를 쓰세요. 서비스 계정에는
 동기화 전용 원격 폴더의 읽기, 쓰기, 삭제 권한이 필요합니다
 (삭제 권한은 임시 객체와 잠금에 필요합니다).
@@ -317,6 +317,7 @@ Go 소스나 PostgreSQL 백업 형식은 복사하지 않았습니다.
 
 ## 변경 내역
 
+- **0.11.0** - A WebDAV or S3-compatible server can have a plain `http://` address, such as a NAS at home: a line under the address warns that the password and files then travel unencrypted. An `http://` address is never changed to `https://`, and a redirect from `https://` to `http://` is refused. Needs Textus 1.4.9.
 - **0.10.0** - On iPhone, iPad and Android phones (Textus 1.4.7 or later): it syncs when the folder opens, when you come back to Textus and after you save, never in the background. **Copy Setup Code** carries a connection to another device without its account, keys or password. Disconnecting forgets the folder's sync record too, so connecting again starts with a first sync, which deletes nothing.
 - **0.8.1** - A file over 128 MiB no longer stops the whole sync: it stays where it is on every device and is listed under the status. A conflict copy opens from the page with a click. Ready for phones, not offered there yet: a sync when a folder opens and when you come back to Textus, none in the background; settings that survive an iPhone update; a smaller largest file and fewer transfers at once; deleted files kept in "Sync trash/" where there is no system Trash.
 - **0.8.0** - Safer when a sync is cut short: a lock this device left (Textus closed or stopped mid-sync) is taken back by its next sync without asking; another device's lock still needs **Recover stale lock**. A sync that would delete many files from the cloud stops and asks first, and a folder where suddenly nothing is found is taken as unreadable, not emptied. A file the system Trash refuses no longer stops the whole sync: it stays in place and is tried again. The first sync after a restart reads only the files changed meanwhile, not the whole folder. Its page is in every language Textus speaks. Its pickers keep Textus's own height.

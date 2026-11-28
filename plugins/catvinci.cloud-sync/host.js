@@ -189,13 +189,26 @@ var defaults = {
   maxFileMiB: 128
 };
 var providers = {
-  s3: { transport: "s3", endpoint: "", saveGap: 0, parallel: 8 },
-  webdav: { transport: "dav", endpoint: "", saveGap: 0, parallel: 4 },
+  s3: {
+    transport: "s3",
+    endpoint: "",
+    saveGap: 0,
+    parallel: 8,
+    plainHttp: true
+  },
+  webdav: {
+    transport: "dav",
+    endpoint: "",
+    saveGap: 0,
+    parallel: 4,
+    plainHttp: true
+  },
   nutstore: {
     transport: "dav",
     endpoint: "https://dav.jianguoyun.com/dav",
     saveGap: 3,
-    parallel: 2
+    parallel: 2,
+    plainHttp: false
   }
 };
 function relativePath(value) {
@@ -229,7 +242,8 @@ function normalizeConfig(input, device = deviceOf()) {
   } catch {
     throw new SyncError("invalidEndpoint");
   }
-  if (url.protocol !== "https:" || url.username || url.password || url.search || url.hash)
+  const scheme = url.protocol === "https:" || spec.plainHttp && url.protocol === "http:";
+  if (!scheme || url.username || url.password || url.search || url.hash)
     throw new SyncError("invalidEndpoint");
   if (url.pathname.split("/").some((p) => {
     try {
@@ -1906,6 +1920,8 @@ var RemoteStore = class {
         await this.sleep(backoff(attempt));
         continue;
       }
+      if (response.status >= 300 && response.status < 400 && url.startsWith("https:") && /^http:/i.test(response.headers["location"] ?? ""))
+        throw new SyncError("insecureRedirect");
       const date = Date.parse(response.headers["date"] ?? "");
       if (Number.isFinite(date)) this.skew = date - Date.now();
       const busy = [429, 503].includes(response.status);

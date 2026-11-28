@@ -3,7 +3,7 @@
 透過你自己的 S3 相容儲存、WebDAV 或堅果雲，讓一個資料夾在你的各台電腦上保持一致；雲端會保留舊版本，你也可以選擇在資料離開每台裝置前先加密。
 
 開啟端對端加密後，儲存服務既看不到檔案的內容，也看不到檔名。
-雲端同步需要 Textus 1.4.1 以上版本。
+雲端同步需要 Textus 1.4.9 以上版本。
 
 ## 開始使用
 
@@ -34,7 +34,7 @@
 
 **保留雲端歷史** 設定保留多久，從版本被取代時算起：30 天、90 天（預設）、365 天，或永久。整個資料夾只有一個設定：以任何一台裝置最後同步上去的為準，其他裝置也會跟著顯示。第一天每小時保留一個版本，之後每天一個，每個檔案最多 200 個；歷史紀錄超過 8 MB 時，會先刪除最舊的版本。每次有變更的同步，以及沒有變更時每天一次，都會清掉過期的版本，並刪除只有它們用到的區塊。0.5 之前（舊的快照）佔用的空間不會回收。請把每台裝置都更新到 0.5：0.4 裝置做的修改，要等到下一次 0.5 同步才會加入歷史，它自己刪除的檔案在那之前也不會列出。
 
-**權限：** 讀寫開啟的資料夾（用來掃描它，並套用下載下來的變更），以及連線到任何網站（只連你填入的 HTTPS 伺服器）。沒有遙測、分析、遠端程式碼或自動更新。
+**權限：** 讀寫開啟的資料夾（用來掃描它，並套用下載下來的變更），以及連線到任何網站（只連你填入的伺服器）。沒有遙測、分析、遠端程式碼或自動更新。
 
 ## 細節
 
@@ -71,7 +71,7 @@ S3 可以在 **更多選項** 裡設定自訂端點（留空代表 AWS）、區�
 - 在分頁中開著的檔案不會被移除或重新命名；關掉它們後再同步一次。
 - 要依賴刪除功能之前，請先把每台裝置都更新到 0.4：較舊的裝置會把在別處刪除的檔案放回來。
 
-開啟 **端對端加密** 時，內容和檔名會在上傳前加密；無論哪種方式，所有資料都經由 HTTPS 傳輸。請使用私人的 S3 儲存貯體或 WebDAV 資料夾。服務帳號需要在專用的遠端資料夾裡擁有讀取、寫入和刪除權限（刪除權限用於暫存物件和鎖定）。
+開啟 **端對端加密** 時，內容和檔名會在上傳前加密；無論哪種方式，除非填入 `http://` 位址，所有資料都經由 HTTPS 傳輸。請使用私人的 S3 儲存貯體或 WebDAV 資料夾。服務帳號需要在專用的遠端資料夾裡擁有讀取、寫入和刪除權限（刪除權限用於暫存物件和鎖定）。
 
 ## 每次同步的請求數
 
@@ -142,6 +142,7 @@ S3 可以在 **更多選項** 裡設定自訂端點（留空代表 AWS）、區�
 
 ## 更新紀錄
 
+- **0.11.0** - A WebDAV or S3-compatible server can have a plain `http://` address, such as a NAS at home: a line under the address warns that the password and files then travel unencrypted. An `http://` address is never changed to `https://`, and a redirect from `https://` to `http://` is refused. Needs Textus 1.4.9.
 - **0.10.0** - On iPhone, iPad and Android phones (Textus 1.4.7 or later): it syncs when the folder opens, when you come back to Textus and after you save, never in the background. **Copy Setup Code** carries a connection to another device without its account, keys or password. Disconnecting forgets the folder's sync record too, so connecting again starts with a first sync, which deletes nothing.
 - **0.8.1** - A file over 128 MiB no longer stops the whole sync: it stays where it is on every device and is listed under the status. A conflict copy opens from the page with a click. Ready for phones, not offered there yet: a sync when a folder opens and when you come back to Textus, none in the background; settings that survive an iPhone update; a smaller largest file and fewer transfers at once; deleted files kept in "Sync trash/" where there is no system Trash.
 - **0.8.0** - Safer when a sync is cut short: a lock this device left (Textus closed or stopped mid-sync) is taken back by its next sync without asking; another device's lock still needs **Recover stale lock**. A sync that would delete many files from the cloud stops and asks first, and a folder where suddenly nothing is found is taken as unreadable, not emptied. A file the system Trash refuses no longer stops the whole sync: it stays in place and is tried again. The first sync after a restart reads only the files changed meanwhile, not the whole folder. Its page is in every language Textus speaks. Its pickers keep Textus's own height.
