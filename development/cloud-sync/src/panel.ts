@@ -41,6 +41,7 @@ interface State {
   lastRun?: string;
   account?: string;
   phone?: boolean;
+  plainHttp?: boolean;
   note?: string;
 }
 let state: State | null = null;
@@ -157,7 +158,9 @@ function formToggles() {
 /** A line under the address while it is plain http://, as it is typed. */
 function endpointWarning() {
   element("endpoint-warning").hidden =
-    element("endpoint-field").hidden || !unencrypted(input("endpoint").value);
+    !state?.plainHttp ||
+    element("endpoint-field").hidden ||
+    !unencrypted(input("endpoint").value);
 }
 
 /** The saved connection's card, or the form, and the options below. */
@@ -416,6 +419,7 @@ api["onDidReceiveMessage" in api ? "onDidReceiveMessage" : "onMessage"](
     const first = !state || state.root !== m.root;
     const was = state;
     state = m;
+    endpointWarning();
     if (first || (!typed && !editing)) fillForm(m.config, m.root);
     if (first || was?.configured !== m.configured) editing = false;
     // Not under the rules being typed.

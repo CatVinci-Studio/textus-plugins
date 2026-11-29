@@ -1,5 +1,10 @@
 import { pendingIn } from "./pending";
-import { defaults, normalizeConfig, withConnection } from "./config";
+import {
+  defaults,
+  normalizeConfig,
+  plainHttpSupported,
+  withConnection,
+} from "./config";
 import { receive, type Host } from "./messages";
 import { StatusBar } from "./status-bar";
 import { parseBase } from "./content";
@@ -63,7 +68,7 @@ class Controller implements Host {
     private ctx: Textus.PluginContext,
     readonly api: Textus.Api,
   ) {
-    this.settings = new Settings(ctx, api.env.platform);
+    this.settings = new Settings(ctx, api.env.platform, api.env.appVersion);
   }
   t = (key: string, ...args: unknown[]) => this.api.l10n.t(key, ...args);
   send(view: Textus.Webview, message: unknown) {
@@ -141,6 +146,7 @@ class Controller implements Host {
       progress: null,
       account: configured ? account : undefined,
       phone: this.settings.device.phone,
+      plainHttp: plainHttpSupported(this.api.env.appVersion),
     };
     const { synced } = this.settings.device;
     const blocked = root && this.blocked(root);
@@ -252,6 +258,7 @@ class Controller implements Host {
           withConnection(this.saved(), draft.config),
           this.settings.device,
         );
+        this.settings.check(config);
         const keys = await this.settings.resolve(
           root,
           config,

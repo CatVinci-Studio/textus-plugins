@@ -1,4 +1,4 @@
-import { defaults, identity, normalizeConfig } from "./config";
+import { checkPlainHttp, defaults, identity, normalizeConfig } from "./config";
 import { deviceOf, folderKey } from "./device";
 import { hash } from "./content";
 import { validatePassword } from "./encryption";
@@ -35,8 +35,14 @@ export class Settings {
   constructor(
     private ctx: Textus.PluginContext,
     private platform?: string,
+    private appVersion?: string,
   ) {
     this.device = deviceOf(platform);
+  }
+  /** A connection about to be saved or tested: plain http:// only where
+   *  this Textus sends it. */
+  check(config: Config) {
+    checkPlainHttp(config.endpoint, this.appVersion);
   }
   private folder = (root: string) => folderKey(root, this.platform);
   private async scope(root: string) {
@@ -83,6 +89,7 @@ export class Settings {
     incoming: ConnectionInput,
   ): Promise<Config> {
     const config = normalizeConfig(input, this.device);
+    this.check(config);
     // Only a keep picked on the page is a new choice; otherwise the one
     // known here stays (the page may show one from before a sync).
     const before = await this.load(root).catch(() => null);

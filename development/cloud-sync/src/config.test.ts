@@ -1,7 +1,10 @@
 import { describe, expect, it } from "vitest";
+import { readFileSync } from "node:fs";
 import {
+  checkPlainHttp,
   inScope,
   normalizeConfig,
+  plainHttpSupported,
   relativePath,
   unencrypted,
   withConnection,
@@ -300,4 +303,64 @@ it("starts a new or changed service from its own wait and transfers, keeping the
       withConnection(s3, { provider: "s3", bucket: "other-bucket" }),
     ),
   ).toMatchObject({ parallel: 16, bucket: "other-bucket" });
+});
+
+describe("plain http:// needs Textus 1.4.9", () => {
+  it.each(["1.4.9", "1.4.10", "1.5.0", "2.0.0", "1.4.9-rc.1", "1.5.0-beta.2"])(
+    "sends plain http on Textus %s",
+    (version) => expect(plainHttpSupported(version)).toBe(true),
+  );
+  it.each([
+    "1.4.8",
+    "1.4.1",
+    "1.3.99",
+    "0.9.9",
+    "1.4.8-rc.3",
+    "",
+    "   ",
+    "dev",
+    "1.4",
+    "1.4.9.1",
+    "x1.4.9",
+    undefined,
+  ])("refuses plain http on Textus %j", (version) =>
+    expect(plainHttpSupported(version)).toBe(false),
+  );
+  it("refuses an http:// address with the reason, an https:// one never", () => {
+    expect(() => checkPlainHttp("http://nas.lan/dav", "1.4.8")).toThrow(
+      "plainHttpNeedsNewerTextus",
+    );
+    expect(() => checkPlainHttp("http://nas.lan/dav", undefined)).toThrow(
+      "plainHttpNeedsNewerTextus",
+    );
+    expect(() => checkPlainHttp("http://nas.lan/dav", "1.4.9")).not.toThrow();
+    expect(() =>
+      checkPlainHttp("http://nas.lan/dav", "1.4.9-rc.1"),
+    ).not.toThrow();
+    expect(() => checkPlainHttp("https://nas.lan/dav", "1.4.8")).not.toThrow();
+    expect(() =>
+      checkPlainHttp("https://nas.lan/dav", undefined),
+    ).not.toThrow();
+  });
+  it("keeps the old requirement and says the refusal in every language", () => {
+    const manifest = JSON.parse(
+      readFileSync(
+        new URL(
+          "../../../plugins/catvinci.cloud-sync/textus-plugin.json",
+          import.meta.url,
+        ),
+        "utf8",
+      ),
+    );
+    expect(manifest.engines.textus).toBe(">=1.4.1");
+    const locales = Object.keys(manifest.l10n);
+    expect(locales).toHaveLength(10);
+    for (const locale of locales)
+      expect(manifest.l10n[locale].plainHttpNeedsNewerTextus).toMatch(
+        /1\.4\.9/,
+      );
+    expect(manifest.l10n.zh.plainHttpNeedsNewerTextus).toBe(
+      "http:// 地址需要 Textus 1.4.9 或更新版本；现在可以使用 https:// 地址。",
+    );
+  });
 });

@@ -216,6 +216,8 @@ export interface ViewState {
   account?: string;
   /** On a phone: its own choices show (the largest file). */
   phone?: boolean;
+  /** This Textus sends plain http:// requests: the address's warning shows. */
+  plainHttp?: boolean;
   /** Something to know about the folder, shown under the status. */
   note?: string;
 }

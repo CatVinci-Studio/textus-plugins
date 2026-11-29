@@ -189,7 +189,7 @@
         field.disabled = element(id).hidden;
   }
   function endpointWarning() {
-    element("endpoint-warning").hidden = element("endpoint-field").hidden || !unencrypted(input("endpoint").value);
+    element("endpoint-warning").hidden = !state?.plainHttp || element("endpoint-field").hidden || !unencrypted(input("endpoint").value);
   }
   function show() {
     if (!state) return;
@@ -419,6 +419,7 @@
       const first = !state || state.root !== m.root;
       const was = state;
       state = m;
+      endpointWarning();
       if (first || !typed && !editing) fillForm(m.config, m.root);
       if (first || was?.configured !== m.configured) editing = false;
       if (document.activeElement?.closest(".options") == null || first)
