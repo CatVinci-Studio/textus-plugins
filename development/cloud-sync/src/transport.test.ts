@@ -163,6 +163,56 @@ describe("storage protocols over HTTP", () => {
       expect(objects.size).toBe(count);
     },
   );
+  it.each(["s3", "webdav"] as const)(
+    "%s talks to a plain http:// server at the address as typed",
+    async (provider) => {
+      mode = "normal";
+      const sent: string[] = [];
+      const plain: Fetch = (url, init) => {
+        sent.push(url);
+        return localFetch(url, init);
+      };
+      const store = new RemoteStore(
+        normalizeConfig({
+          provider,
+          endpoint: `${endpoint}/dav`,
+          bucket: "my-bucket",
+          prefix: `notes/${crypto.randomUUID()}`,
+        }),
+        { account, secret },
+        plain,
+        async () => {},
+      );
+      await testConnection(store);
+      expect(await store.create("a.md", bytes("one"))).toBe(true);
+      expect(text(await store.get("a.md"))).toBe("one");
+      expect(sent.length).toBeGreaterThan(0);
+      expect(sent.every((url) => url.startsWith(`${endpoint}/dav/`))).toBe(
+        true,
+      );
+    },
+  );
+  it("names a redirect from https:// to http:// instead of following it", async () => {
+    const redirected: Fetch = async () => ({
+      status: 301,
+      ok: false,
+      headers: { location: "http://store.example/dav/" },
+      bytes: async () => new Uint8Array(),
+      text: async () => "",
+      json: async () => null,
+    });
+    const store = new RemoteStore(
+      normalizeConfig({
+        provider: "webdav",
+        endpoint: "https://store.example/dav",
+        prefix: "notes",
+      }),
+      { account, secret },
+      redirected,
+      async () => {},
+    );
+    await expect(store.get("a.md")).rejects.toThrow("insecureRedirect");
+  });
   it("tells the time by the server's clock, not this device's", async () => {
     const ahead = Date.now() + 86_400_000;
     const store = new RemoteStore(

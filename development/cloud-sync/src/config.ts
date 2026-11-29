@@ -28,17 +28,59 @@ export const defaults: Config = {
 };
 // saveGap: a new connection's wait, in minutes, between a save and its
 // sync; Nutstore caps requests per account, so it starts at 3, and with
-// few transfers at once (parallel).
+// few transfers at once (parallel). plainHttp: a server the user runs (a
+// NAS, MinIO at home) is often plain HTTP; a hosted service never is.
 export const providers = {
-  s3: { transport: "s3", endpoint: "", saveGap: 0, parallel: 8 },
-  webdav: { transport: "dav", endpoint: "", saveGap: 0, parallel: 4 },
+  s3: {
+    transport: "s3",
+    endpoint: "",
+    saveGap: 0,
+    parallel: 8,
+    plainHttp: true,
+  },
+  webdav: {
+    transport: "dav",
+    endpoint: "",
+    saveGap: 0,
+    parallel: 4,
+    plainHttp: true,
+  },
   nutstore: {
     transport: "dav",
     endpoint: "https://dav.jianguoyun.com/dav",
     saveGap: 3,
     parallel: 2,
+    plainHttp: false,
   },
 } as const;
+
+/** Whether an address as typed goes in the clear: the form warns. */
+export const unencrypted = (endpoint: string) =>
+  /^http:\/\//i.test(endpoint.trim());
+
+/** The first Textus whose plugin requests may be plain http:// (network:*). */
+const PLAIN_HTTP_FROM = [1, 4, 9];
+
+/** Whether this Textus sends a plain http:// request. Only the core
+ *  major.minor.patch counts, so 1.4.9-rc.1 does; a missing or odd version
+ *  is taken as too old, the safe side: the address is refused here, with
+ *  a reason, rather than failing later in the app. */
+export function plainHttpSupported(appVersion?: string): boolean {
+  const core = /^v?(\d+)\.(\d+)\.(\d+)(?![\d.])/.exec(
+    String(appVersion ?? "").trim(),
+  );
+  if (!core) return false;
+  const parts = core.slice(1).map(Number);
+  for (let i = 0; i < 3; i++)
+    if (parts[i] !== PLAIN_HTTP_FROM[i]) return parts[i] > PLAIN_HTTP_FROM[i];
+  return true;
+}
+
+/** An http:// address on a Textus that would refuse it. */
+export function checkPlainHttp(endpoint: string, appVersion?: string) {
+  if (unencrypted(endpoint) && !plainHttpSupported(appVersion))
+    throw new SyncError("plainHttpNeedsNewerTextus");
+}
 
 export function relativePath(value: string): boolean {
   return (
@@ -92,13 +134,10 @@ export function normalizeConfig(
   } catch {
     throw new SyncError("invalidEndpoint");
   }
-  if (
-    url.protocol !== "https:" ||
-    url.username ||
-    url.password ||
-    url.search ||
-    url.hash
-  )
+  // As typed: an http:// address is never made https://, nor the reverse.
+  const scheme =
+    url.protocol === "https:" || (spec.plainHttp && url.protocol === "http:");
+  if (!scheme || url.username || url.password || url.search || url.hash)
     throw new SyncError("invalidEndpoint");
   if (
     url.pathname.split("/").some((p) => {

@@ -63,7 +63,7 @@ device changes joins the history only at the next 0.5 sync, and its own
 deletions aren't listed until then.
 
 **Permissions:** read and write the open folder (to scan it and apply what
-comes down), and reach any website (only the HTTPS server you enter). No
+comes down), and reach any website (only the server you enter). No
 telemetry, analytics, remote code or self-updates.
 
 ## Details
@@ -149,10 +149,19 @@ shared blocks are reused; ETags are not treated as content hashes.
   a file deleted elsewhere back.
 
 With **Encrypt** on, content and filenames are encrypted before upload; either
-way everything travels over HTTPS.
+way everything travels over HTTPS, unless you enter an `http://` address.
 Use a private S3 bucket or WebDAV folder. The service account
 needs read, write and delete permission in the dedicated remote folder
 (delete is needed for temporary objects and locks).
+
+A WebDAV or S3-compatible server on your own network (a NAS, MinIO) can have
+a plain `http://` address. It is kept as you type it, never changed to
+`https://`, and a line under the field warns that the account's password and
+your files then travel unencrypted: use it only on a network you trust. A
+server that answers an `https://` request by sending it to `http://` is not
+followed. Nutstore is always HTTPS. Plain `http://` addresses need Textus 1.4.9
+or newer; on an older Textus the address is refused with a message (an
+`https://` address works on every version).
 
 ## Requests per sync
 
@@ -319,6 +328,7 @@ and `THIRD_PARTY_NOTICES.md`. The storage design was informed by Petrichor/Sylva
 
 ## Changes
 
+- **0.11.0** - A WebDAV or S3-compatible server can have a plain `http://` address, such as a NAS at home: a line under the address warns that the password and files then travel unencrypted. An `http://` address is never changed to `https://`, and a redirect from `https://` to `http://` is refused. `http://` addresses need Textus 1.4.9 or newer; an older Textus refuses them with a message, and `https://` addresses work as before.
 - **0.10.0** - On iPhone, iPad and Android phones (Textus 1.4.7 or later): it syncs when the folder opens, when you come back to Textus and after you save, never in the background. **Copy Setup Code** carries a connection to another device without its account, keys or password. Disconnecting forgets the folder's sync record too, so connecting again starts with a first sync, which deletes nothing.
 - **0.8.1** - A file over 128 MiB no longer stops the whole sync: it stays where it is on every device and is listed under the status. A conflict copy opens from the page with a click. Ready for phones, not offered there yet: a sync when a folder opens and when you come back to Textus, none in the background; settings that survive an iPhone update; a smaller largest file and fewer transfers at once; deleted files kept in "Sync trash/" where there is no system Trash.
 - **0.8.0** - Safer when a sync is cut short: a lock this device left (Textus closed or stopped mid-sync) is taken back by its next sync without asking; another device's lock still needs **Recover stale lock**. A sync that would delete many files from the cloud stops and asks first, and a folder where suddenly nothing is found is taken as unreadable, not emptied. A file the system Trash refuses no longer stops the whole sync: it stays in place and is tried again. The first sync after a restart reads only the files changed meanwhile, not the whole folder. Its page is in every language Textus speaks. Its pickers keep Textus's own height.

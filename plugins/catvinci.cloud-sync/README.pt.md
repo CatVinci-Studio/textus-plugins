@@ -63,7 +63,7 @@ altera só entra no histórico na próxima sincronização de um com a 0.5, e as
 dele só são listadas a partir daí.
 
 **Permissões:** ler e gravar a pasta aberta (para examiná-la e aplicar o que
-chega), e acessar qualquer site (só o servidor HTTPS que você informar). Sem
+chega), e acessar qualquer site (só o servidor que você informar). Sem
 telemetria, análises, código remoto nem atualizações automáticas.
 
 ## Detalhes
@@ -149,7 +149,7 @@ os blocos compartilhados são reaproveitados; os ETags não são tratados como h
   devolve um arquivo excluído em outro lugar.
 
 Com a **Criptografia de ponta a ponta** ligada, o conteúdo e os nomes de arquivo são criptografados antes do envio; de
-qualquer forma, tudo trafega por HTTPS.
+qualquer forma, tudo trafega por HTTPS, a menos que você informe um endereço `http://`.
 Use um bucket S3 ou uma pasta WebDAV privados. A conta do serviço
 precisa de permissão de leitura, gravação e exclusão na pasta remota dedicada
 (a exclusão é necessária para objetos temporários e bloqueios).
@@ -319,6 +319,7 @@ do Petrichor/Sylva; nenhum código Go nem formato de backup PostgreSQL foi copia
 
 ## Alterações
 
+- **0.11.0** - A WebDAV or S3-compatible server can have a plain `http://` address, such as a NAS at home: a line under the address warns that the password and files then travel unencrypted. An `http://` address is never changed to `https://`, and a redirect from `https://` to `http://` is refused. `http://` addresses need Textus 1.4.9 or newer; an older Textus refuses them with a message, and `https://` addresses work as before.
 - **0.10.0** - On iPhone, iPad and Android phones (Textus 1.4.7 or later): it syncs when the folder opens, when you come back to Textus and after you save, never in the background. **Copy Setup Code** carries a connection to another device without its account, keys or password. Disconnecting forgets the folder's sync record too, so connecting again starts with a first sync, which deletes nothing.
 - **0.8.1** - A file over 128 MiB no longer stops the whole sync: it stays where it is on every device and is listed under the status. A conflict copy opens from the page with a click. Ready for phones, not offered there yet: a sync when a folder opens and when you come back to Textus, none in the background; settings that survive an iPhone update; a smaller largest file and fewer transfers at once; deleted files kept in "Sync trash/" where there is no system Trash.
 - **0.8.0** - Safer when a sync is cut short: a lock this device left (Textus closed or stopped mid-sync) is taken back by its next sync without asking; another device's lock still needs **Recover stale lock**. A sync that would delete many files from the cloud stops and asks first, and a folder where suddenly nothing is found is taken as unreadable, not emptied. A file the system Trash refuses no longer stops the whole sync: it stays in place and is tried again. The first sync after a restart reads only the files changed meanwhile, not the whole folder. Its page is in every language Textus speaks. Its pickers keep Textus's own height.

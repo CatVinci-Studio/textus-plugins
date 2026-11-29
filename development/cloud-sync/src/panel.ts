@@ -5,7 +5,7 @@ import {
   type Config,
   type Result,
 } from "./model";
-import { providers } from "./config";
+import { providers, unencrypted } from "./config";
 import { readSetupCode, setupCode } from "./setup-code";
 
 const api = acquireTextusApi();
@@ -41,6 +41,7 @@ interface State {
   lastRun?: string;
   account?: string;
   phone?: boolean;
+  plainHttp?: boolean;
   note?: string;
 }
 let state: State | null = null;
@@ -141,6 +142,7 @@ function formToggles() {
   input("endpoint").required = provider !== "s3";
   if (provider === "nutstore")
     input("endpoint").value = providers.nutstore.endpoint;
+  endpointWarning();
   input("bucket").required = provider === "s3";
   // A saved connection's keys stay unless new ones are typed.
   for (const id of ["account", "secret", "sync-password"]) {
@@ -151,6 +153,14 @@ function formToggles() {
   for (const id of ["password-field", "confirm-field"])
     for (const field of element(id).querySelectorAll("input"))
       field.disabled = element(id).hidden;
+}
+
+/** A line under the address while it is plain http://, as it is typed. */
+function endpointWarning() {
+  element("endpoint-warning").hidden =
+    !state?.plainHttp ||
+    element("endpoint-field").hidden ||
+    !unencrypted(input("endpoint").value);
 }
 
 /** The saved connection's card, or the form, and the options below. */
@@ -285,7 +295,10 @@ function submit(type: "save" | "test") {
 element("save").onclick = () => submit("save");
 element("test").onclick = () => submit("test");
 element("connection").addEventListener("submit", (e) => e.preventDefault());
-element("connection").addEventListener("input", () => (typed = true));
+element("connection").addEventListener("input", () => {
+  typed = true;
+  endpointWarning();
+});
 element("connection").addEventListener("change", () => {
   typed = true;
   formToggles();
@@ -406,6 +419,7 @@ api["onDidReceiveMessage" in api ? "onDidReceiveMessage" : "onMessage"](
     const first = !state || state.root !== m.root;
     const was = state;
     state = m;
+    endpointWarning();
     if (first || (!typed && !editing)) fillForm(m.config, m.root);
     if (first || was?.configured !== m.configured) editing = false;
     // Not under the rules being typed.

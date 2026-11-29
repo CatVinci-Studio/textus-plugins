@@ -34,7 +34,7 @@ iPhone、iPad、Android スマートフォン（Textus 1.4.7 以降）では、�
 
 **クラウドの履歴を残す期間** は、版が置き換えられたときから数えて、30 日、90 日（既定）、365 日、無期限から選びます。設定はフォルダに一つで、どの端末からでも最後に同期したものが使われ、ほかの端末にもそれが表示されます。最初の 1 日は 1 時間に 1 つ、その後は 1 日に 1 つの版を残し、1 ファイル最大 200 個です。履歴の記録が 8 MB を超えると、古い版から消えます。何かが変わる同期のたび、またそれ以外でも 1 日に一度、期限切れの版を手放し、それだけが使っていたブロックを削除します。0.5 より前に使われた容量（古いスナップショット）は取り戻されません。すべての端末を 0.5 に更新してください。0.4 の端末が変えた内容は次の 0.5 の同期で初めて履歴に入り、その端末での削除もそれまでは一覧に出ません。
 
-**権限：** 開いているフォルダの読み書き（フォルダを調べ、届いた変更を反映するため）と、任意のウェブサイトへの接続（入力した HTTPS サーバーだけ）。テレメトリ、分析、リモートコード、自動更新はありません。
+**権限：** 開いているフォルダの読み書き（フォルダを調べ、届いた変更を反映するため）と、任意のウェブサイトへの接続（入力したサーバーだけ）。テレメトリ、分析、リモートコード、自動更新はありません。
 
 ## 詳細
 
@@ -71,7 +71,7 @@ S3 では、カスタムエンドポイント（空なら AWS）、リージョ�
 - タブで開いているファイルは、削除も名前の変更もしません。閉じてからもう一度同期してください。
 - 削除を頼りにする前に、すべての端末を 0.4 に更新してください。古い端末は、別の場所で削除されたファイルを元に戻してしまいます。
 
-**エンドツーエンド暗号化** がオンなら、内容とファイル名はアップロードの前に暗号化されます。どちらの場合も、すべて HTTPS で送られます。非公開の S3 バケットか WebDAV フォルダを使ってください。サービスのアカウントには、専用のリモートフォルダでの読み取り、書き込み、削除の権限が必要です（削除は一時オブジェクトとロックに使います）。
+**エンドツーエンド暗号化** がオンなら、内容とファイル名はアップロードの前に暗号化されます。どちらの場合も、`http://` のアドレスを入力しない限り、すべて HTTPS で送られます。非公開の S3 バケットか WebDAV フォルダを使ってください。サービスのアカウントには、専用のリモートフォルダでの読み取り、書き込み、削除の権限が必要です（削除は一時オブジェクトとロックに使います）。
 
 ## 同期ごとのリクエスト数
 
@@ -142,6 +142,7 @@ Textus を閉じたときや同期の途中で止まったときにこの端末�
 
 ## 更新履歴
 
+- **0.11.0** - A WebDAV or S3-compatible server can have a plain `http://` address, such as a NAS at home: a line under the address warns that the password and files then travel unencrypted. An `http://` address is never changed to `https://`, and a redirect from `https://` to `http://` is refused. `http://` addresses need Textus 1.4.9 or newer; an older Textus refuses them with a message, and `https://` addresses work as before.
 - **0.10.0** - On iPhone, iPad and Android phones (Textus 1.4.7 or later): it syncs when the folder opens, when you come back to Textus and after you save, never in the background. **Copy Setup Code** carries a connection to another device without its account, keys or password. Disconnecting forgets the folder's sync record too, so connecting again starts with a first sync, which deletes nothing.
 - **0.8.1** - A file over 128 MiB no longer stops the whole sync: it stays where it is on every device and is listed under the status. A conflict copy opens from the page with a click. Ready for phones, not offered there yet: a sync when a folder opens and when you come back to Textus, none in the background; settings that survive an iPhone update; a smaller largest file and fewer transfers at once; deleted files kept in "Sync trash/" where there is no system Trash.
 - **0.8.0** - Safer when a sync is cut short: a lock this device left (Textus closed or stopped mid-sync) is taken back by its next sync without asking; another device's lock still needs **Recover stale lock**. A sync that would delete many files from the cloud stops and asks first, and a folder where suddenly nothing is found is taken as unreadable, not emptied. A file the system Trash refuses no longer stops the whole sync: it stays in place and is tried again. The first sync after a restart reads only the files changed meanwhile, not the whole folder. Its page is in every language Textus speaks. Its pickers keep Textus's own height.

@@ -120,6 +120,15 @@ export class RemoteStore implements ObjectStore {
         await this.sleep(backoff(attempt));
         continue;
       }
+      // Textus never follows https:// to http://: the password would go on
+      // in the clear. It hands the redirect back, which says why here.
+      if (
+        response.status >= 300 &&
+        response.status < 400 &&
+        url.startsWith("https:") &&
+        /^http:/i.test(response.headers["location"] ?? "")
+      )
+        throw new SyncError("insecureRedirect");
       const date = Date.parse(response.headers["date"] ?? "");
       if (Number.isFinite(date)) this.skew = date - Date.now();
       const busy = [429, 503].includes(response.status);

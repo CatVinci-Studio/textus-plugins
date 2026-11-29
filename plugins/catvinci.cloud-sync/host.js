@@ -189,15 +189,44 @@ var defaults = {
   maxFileMiB: 128
 };
 var providers = {
-  s3: { transport: "s3", endpoint: "", saveGap: 0, parallel: 8 },
-  webdav: { transport: "dav", endpoint: "", saveGap: 0, parallel: 4 },
+  s3: {
+    transport: "s3",
+    endpoint: "",
+    saveGap: 0,
+    parallel: 8,
+    plainHttp: true
+  },
+  webdav: {
+    transport: "dav",
+    endpoint: "",
+    saveGap: 0,
+    parallel: 4,
+    plainHttp: true
+  },
   nutstore: {
     transport: "dav",
     endpoint: "https://dav.jianguoyun.com/dav",
     saveGap: 3,
-    parallel: 2
+    parallel: 2,
+    plainHttp: false
   }
 };
+var unencrypted = (endpoint) => /^http:\/\//i.test(endpoint.trim());
+var PLAIN_HTTP_FROM = [1, 4, 9];
+function plainHttpSupported(appVersion) {
+  const core = /^v?(\d+)\.(\d+)\.(\d+)(?![\d.])/.exec(
+    String(appVersion ?? "").trim()
+  );
+  if (!core) return false;
+  const parts = core.slice(1).map(Number);
+  for (let i = 0; i < 3; i++)
+    if (parts[i] !== PLAIN_HTTP_FROM[i]) return parts[i] > PLAIN_HTTP_FROM[i];
+  return true;
+}
+function checkPlainHttp(endpoint, appVersion) {
+  if (unencrypted(endpoint) && !plainHttpSupported(appVersion))
+    throw new SyncError("plainHttpNeedsNewerTextus");
+}
 function relativePath(value) {
   return value.length > 0 && value.length <= 1024 && !/[\\\x00-\x1f\x7f:*?"<>|]/.test(value) && value.split("/").every(
     (part) => part !== "" && part !== "." && part !== ".." && !/[. ]$/.test(part) && !/^(con|prn|aux|nul|com[1-9]|lpt[1-9])(?:\.|$)/i.test(part)
@@ -229,7 +258,8 @@ function normalizeConfig(input, device = deviceOf()) {
   } catch {
     throw new SyncError("invalidEndpoint");
   }
-  if (url.protocol !== "https:" || url.username || url.password || url.search || url.hash)
+  const scheme = url.protocol === "https:" || spec.plainHttp && url.protocol === "http:";
+  if (!scheme || url.username || url.password || url.search || url.hash)
     throw new SyncError("invalidEndpoint");
   if (url.pathname.split("/").some((p) => {
     try {
@@ -1906,6 +1936,8 @@ var RemoteStore = class {
         await this.sleep(backoff(attempt));
         continue;
       }
+      if (response.status >= 300 && response.status < 400 && url.startsWith("https:") && /^http:/i.test(response.headers["location"] ?? ""))
+        throw new SyncError("insecureRedirect");
       const date = Date.parse(response.headers["date"] ?? "");
       if (Number.isFinite(date)) this.skew = date - Date.now();
       const busy = [429, 503].includes(response.status);
@@ -2686,12 +2718,18 @@ var OPTIONS = [
 ];
 var masked = (account) => account.length > 8 ? `${account.slice(0, 4)}\u2022\u2022\u2022\u2022` : "\u2022\u2022\u2022\u2022";
 var Settings = class {
-  constructor(ctx, platform) {
+  constructor(ctx, platform, appVersion) {
     this.ctx = ctx;
     this.platform = platform;
+    this.appVersion = appVersion;
     __publicField(this, "device");
     __publicField(this, "folder", (root) => folderKey(root, this.platform));
     this.device = deviceOf(platform);
+  }
+  /** A connection about to be saved or tested: plain http:// only where
+   *  this Textus sends it. */
+  check(config) {
+    checkPlainHttp(config.endpoint, this.appVersion);
   }
   async scope(root) {
     return hash(new TextEncoder().encode(this.folder(root)));
@@ -2732,6 +2770,7 @@ var Settings = class {
   }
   async save(root, input, incoming) {
     const config = normalizeConfig(input, this.device);
+    this.check(config);
     const before = await this.load(root).catch(() => null);
     if (!config.keepPending && before) {
       config.keepDays = before.keepDays;
@@ -3055,7 +3094,7 @@ var Controller = class {
     __publicField(this, "saved", () => this.state.configured ? this.state.config : null);
     __publicField(this, "blocked", (root) => blockedHere(this.settings.device, root, this.api.env.apiVersion));
     __publicField(this, "page", (name) => this.ctx.plugin.readText(name));
-    this.settings = new Settings(ctx, api.env.platform);
+    this.settings = new Settings(ctx, api.env.platform, api.env.appVersion);
   }
   send(view, message) {
     void view.postMessage(message).catch(() => this.views.delete(view));
@@ -3127,7 +3166,8 @@ var Controller = class {
       error: false,
       progress: null,
       account: configured ? account : void 0,
-      phone: this.settings.device.phone
+      phone: this.settings.device.phone,
+      plainHttp: plainHttpSupported(this.api.env.appVersion)
     };
     const { synced } = this.settings.device;
     const blocked = root && this.blocked(root);
@@ -3217,6 +3257,7 @@ var Controller = class {
           withConnection(this.saved(), draft.config),
           this.settings.device
         );
+        this.settings.check(config2);
         const keys = await this.settings.resolve(
           root2,
           config2,

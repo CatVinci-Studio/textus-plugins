@@ -3,7 +3,7 @@ import { normalizeConfig } from "./config";
 import { scanKey } from "./scan-cache";
 import { Settings, masked } from "./settings";
 
-function fixture(platform?: string) {
+function fixture(platform?: string, version?: string) {
   const global = new Map<string, unknown>(),
     secrets = new Map<string, string>();
   const ctx = {
@@ -28,7 +28,11 @@ function fixture(platform?: string) {
   return {
     global,
     secrets,
-    settings: new Settings(ctx as unknown as Textus.PluginContext, platform),
+    settings: new Settings(
+      ctx as unknown as Textus.PluginContext,
+      platform,
+      version,
+    ),
   };
 }
 const config = normalizeConfig({
@@ -345,5 +349,31 @@ it("starts a phone's connection with fewer transfers at once and a smaller large
   expect(await fixture().settings.save("/n", typed, keys)).toMatchObject({
     parallel: 8,
     maxFileMiB: 128,
+  });
+});
+
+it("saves a plain http:// address only on a Textus that sends it", async () => {
+  const http = normalizeConfig({
+    provider: "webdav",
+    endpoint: "http://192.168.1.20:5005/dav",
+  });
+  const keys = { account: "alice", secret: "test-secret" };
+  for (const version of ["1.4.8", undefined, "dev"]) {
+    const f = fixture(undefined, version);
+    await expect(f.settings.save("/notes", http, keys)).rejects.toThrow(
+      "plainHttpNeedsNewerTextus",
+    );
+    expect(f.global.size).toBe(0);
+    expect(f.secrets.size).toBe(0);
+  }
+  for (const version of ["1.4.9", "1.4.9-rc.1"]) {
+    const { settings } = fixture(undefined, version);
+    expect((await settings.save("/notes", http, keys)).endpoint).toBe(
+      "http://192.168.1.20:5005/dav",
+    );
+  }
+  await fixture(undefined, "1.4.8").settings.save("/notes", config, {
+    ...encryption,
+    ...keys,
   });
 });

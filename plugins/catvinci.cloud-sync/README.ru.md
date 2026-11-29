@@ -34,7 +34,7 @@
 
 **Хранить историю в облаке** задаёт срок, считая с момента, когда версию заменили: 30, 90 (по умолчанию) или 365 дней либо всегда. Для папки действует одна настройка — последняя, синхронизированная с любого устройства; остальные затем показывают её. В первый день хранится одна версия в час, потом одна в день, не больше 200 на файл; если записи истории занимают больше 8 МБ, первыми уходят самые старые версии. Каждая синхронизация, которая что-то меняет, а иначе раз в день, отпускает просроченные версии и удаляет блоки, которыми пользовались только они. Место, занятое до версии 0.5 (старыми снимками), не освобождается. Обновите все устройства до 0.5: то, что меняет устройство с 0.4, попадает в историю только при следующей синхронизации с 0.5, и до тех пор его удаления не показываются.
 
-**Разрешения:** чтение и запись открытой папки (чтобы просматривать её и применять то, что пришло) и доступ к любому сайту (только к введённому вами серверу HTTPS). Никакой телеметрии, аналитики, удалённого кода и самообновлений.
+**Разрешения:** чтение и запись открытой папки (чтобы просматривать её и применять то, что пришло) и доступ к любому сайту (только к введённому вами серверу). Никакой телеметрии, аналитики, удалённого кода и самообновлений.
 
 ## Подробности
 
@@ -71,7 +71,7 @@
 - Файлы, открытые во вкладке, не удаляются и не переименовываются; закройте их и синхронизируйте снова.
 - Прежде чем полагаться на удаления, обновите все устройства до 0.4: более старое устройство возвращает файл, удалённый в другом месте.
 
-Со **Сквозным шифрованием** содержимое и имена файлов шифруются перед отправкой; в любом случае всё передаётся по HTTPS. Используйте закрытый бакет S3 или папку WebDAV. Учётной записи сервиса нужны права на чтение, запись и удаление в отдельной удалённой папке (удаление нужно для временных объектов и блокировок).
+Со **Сквозным шифрованием** содержимое и имена файлов шифруются перед отправкой; в любом случае всё передаётся по HTTPS, если вы не ввели адрес `http://`. Используйте закрытый бакет S3 или папку WebDAV. Учётной записи сервиса нужны права на чтение, запись и удаление в отдельной удалённой папке (удаление нужно для временных объектов и блокировок).
 
 ## Запросы за одну синхронизацию
 
@@ -142,6 +142,7 @@
 
 ## Изменения
 
+- **0.11.0** - A WebDAV or S3-compatible server can have a plain `http://` address, such as a NAS at home: a line under the address warns that the password and files then travel unencrypted. An `http://` address is never changed to `https://`, and a redirect from `https://` to `http://` is refused. `http://` addresses need Textus 1.4.9 or newer; an older Textus refuses them with a message, and `https://` addresses work as before.
 - **0.10.0** - On iPhone, iPad and Android phones (Textus 1.4.7 or later): it syncs when the folder opens, when you come back to Textus and after you save, never in the background. **Copy Setup Code** carries a connection to another device without its account, keys or password. Disconnecting forgets the folder's sync record too, so connecting again starts with a first sync, which deletes nothing.
 - **0.8.1** - A file over 128 MiB no longer stops the whole sync: it stays where it is on every device and is listed under the status. A conflict copy opens from the page with a click. Ready for phones, not offered there yet: a sync when a folder opens and when you come back to Textus, none in the background; settings that survive an iPhone update; a smaller largest file and fewer transfers at once; deleted files kept in "Sync trash/" where there is no system Trash.
 - **0.8.0** - Safer when a sync is cut short: a lock this device left (Textus closed or stopped mid-sync) is taken back by its next sync without asking; another device's lock still needs **Recover stale lock**. A sync that would delete many files from the cloud stops and asks first, and a folder where suddenly nothing is found is taken as unreadable, not emptied. A file the system Trash refuses no longer stops the whole sync: it stays in place and is tried again. The first sync after a restart reads only the files changed meanwhile, not the whole folder. Its page is in every language Textus speaks. Its pickers keep Textus's own height.

@@ -12,15 +12,29 @@
 
   // development/cloud-sync/src/config.ts
   var providers = {
-    s3: { transport: "s3", endpoint: "", saveGap: 0, parallel: 8 },
-    webdav: { transport: "dav", endpoint: "", saveGap: 0, parallel: 4 },
+    s3: {
+      transport: "s3",
+      endpoint: "",
+      saveGap: 0,
+      parallel: 8,
+      plainHttp: true
+    },
+    webdav: {
+      transport: "dav",
+      endpoint: "",
+      saveGap: 0,
+      parallel: 4,
+      plainHttp: true
+    },
     nutstore: {
       transport: "dav",
       endpoint: "https://dav.jianguoyun.com/dav",
       saveGap: 3,
-      parallel: 2
+      parallel: 2,
+      plainHttp: false
     }
   };
+  var unencrypted = (endpoint) => /^http:\/\//i.test(endpoint.trim());
 
   // development/cloud-sync/src/setup-code.ts
   var PREFIX = "textus-sync:1:";
@@ -163,6 +177,7 @@
     input("endpoint").required = provider !== "s3";
     if (provider === "nutstore")
       input("endpoint").value = providers.nutstore.endpoint;
+    endpointWarning();
     input("bucket").required = provider === "s3";
     for (const id of ["account", "secret", "sync-password"]) {
       input(id).placeholder = editing ? api.t("keptIfEmpty") : "";
@@ -172,6 +187,9 @@
     for (const id of ["password-field", "confirm-field"])
       for (const field of element(id).querySelectorAll("input"))
         field.disabled = element(id).hidden;
+  }
+  function endpointWarning() {
+    element("endpoint-warning").hidden = !state?.plainHttp || element("endpoint-field").hidden || !unencrypted(input("endpoint").value);
   }
   function show() {
     if (!state) return;
@@ -289,7 +307,10 @@
   element("save").onclick = () => submit("save");
   element("test").onclick = () => submit("test");
   element("connection").addEventListener("submit", (e) => e.preventDefault());
-  element("connection").addEventListener("input", () => typed = true);
+  element("connection").addEventListener("input", () => {
+    typed = true;
+    endpointWarning();
+  });
   element("connection").addEventListener("change", () => {
     typed = true;
     formToggles();
@@ -398,6 +419,7 @@
       const first = !state || state.root !== m.root;
       const was = state;
       state = m;
+      endpointWarning();
       if (first || !typed && !editing) fillForm(m.config, m.root);
       if (first || was?.configured !== m.configured) editing = false;
       if (document.activeElement?.closest(".options") == null || first)
