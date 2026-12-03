@@ -29,6 +29,28 @@ window.databaseBarFits = function ($, bar) {
   );
 };
 
+// The narrowest the bar is with its view tabs shown: the page count and
+// New's word left out, the sorts and filters on a line of their own. A
+// block is never drawn narrower (view.js), so the tabs fold into one
+// button only where the page itself has no room. Measured and put back
+// before anything is drawn.
+window.databaseBarMin = function ($) {
+  "use strict";
+  const bar = $("bar");
+  const rules = $("rules");
+  const fit = bar.dataset.fit;
+  const inBar = rules.parentNode === bar;
+  if (inBar) bar.after(rules);
+  bar.dataset.fit = "tighter";
+  bar.style.width = "max-content";
+  // offsetWidth is rounded: up, or the tabs would be squeezed by a fraction.
+  const width = bar.offsetWidth + 1;
+  bar.style.width = "";
+  bar.dataset.fit = fit;
+  if (inBar) bar.insertBefore(rules, bar.querySelector(".tx-spacer"));
+  return width;
+};
+
 window.databaseBarFit = function ($) {
   "use strict";
   // The bar gives way a step at a time until it fits on one line: the page
@@ -42,10 +64,13 @@ window.databaseBarFit = function ($) {
     // one line, not two.
     const inBar = () => bar.insertBefore(rules, bar.querySelector(".tx-spacer"));
     const below = () => rules.parentNode === bar && bar.after(rules);
-    // First every step with them in the bar, then on a line of their own.
-    for (const place of rules.childElementCount ? [inBar, below] : [below]) {
+    // First with them in the bar, then on a line of their own; the tabs
+    // fold into one button only after that.
+    const ways = [[below, STEPS]];
+    if (rules.childElementCount) ways.unshift([inBar, STEPS.slice(0, -1)]);
+    for (const [place, steps] of ways) {
       place();
-      for (const step of STEPS) {
+      for (const step of steps) {
         bar.dataset.fit = step;
         if (barFits(bar)) return;
       }

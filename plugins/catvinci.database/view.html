@@ -4,19 +4,22 @@
     <meta charset="utf-8" />
     <link rel="stylesheet" href="textus-resource:view.css" />
     <link rel="stylesheet" href="textus-resource:views.css" />
+    <link rel="stylesheet" href="textus-resource:pickers.css" />
   </head>
   <body>
-    <div class="tx-bar" id="bar">
-      <div class="tx-segmented" id="views" role="tablist"></div>
-      <button type="button" class="tx-button small" id="view-pick"></button>
-      <span class="tx-spacer"></span>
-      <span id="count"></span>
-      <button type="button" class="tx-icon-button" id="filter"><span class="tx-icon" data-icon="filter"></span></button>
-      <button type="button" class="tx-icon-button" id="sort"><span class="tx-icon" data-icon="sort"></span></button>
-      <button type="button" class="tx-button small primary" id="add"></button>
+    <div id="chrome">
+      <div class="tx-bar" id="bar">
+        <div class="tx-segmented" id="views" role="tablist"></div>
+        <button type="button" class="tx-button small" id="view-pick"></button>
+        <span class="tx-spacer"></span>
+        <span id="count"></span>
+        <button type="button" class="tx-icon-button" id="filter"><span class="tx-icon" data-icon="filter"></span></button>
+        <button type="button" class="tx-icon-button" id="sort"><span class="tx-icon" data-icon="sort"></span></button>
+        <button type="button" class="tx-button small primary" id="add"></button>
+      </div>
+      <div id="rules"></div>
+      <div id="notes"></div>
     </div>
-    <div id="rules"></div>
-    <div id="notes"></div>
     <div id="body"></div>
     <script src="textus-resource:lib/drag.js"></script>
     <script src="textus-resource:lib/inline-field.js"></script>

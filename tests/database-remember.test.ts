@@ -82,3 +82,49 @@ it("draws the edited cell again even when the saved value reads the same", async
   expect(updated).toHaveLength(1);
   await vi.waitFor(() => expect(data()).toBe(2));
 });
+
+it("shows the rows it last drew at once, while a slow drive's notes are read again", async () => {
+  let render: (block: Any, webview: Any) => Promise<void> = async () => {};
+  const note = { rel: "db/a.md", path: "/root/db/a.md", title: "a", frontmatter: { n: 1 } };
+  // The folder's notes: at once the first time, never the second (a
+  // network drive still reading them).
+  let slow = false;
+  const all = () => (slow ? new Promise(() => {}) : Promise.resolve([note]));
+  loadPlugin("catvinci.database", {
+    plugin: { readText: async () => "<html></html>" },
+    files: { root: async () => "/root" },
+    metadata: { all },
+    views: {
+      registerCodeBlock: (_lang: string, p: Any) => ((render = p.render), { dispose() {} }),
+    },
+  });
+  const open = async (source: string) => {
+    const posted: Any[] = [];
+    let receive: (m: Any) => Promise<void> = async () => {};
+    await render(
+      { path: "/root/Note.md", block: 0, source, setSource: async () => {}, onDidChange: () => {} },
+      {
+        html: "",
+        postMessage: (m: Any) => posted.push(m),
+        onDidDispose: () => {},
+        onDidReceiveMessage: (f: Any) => (receive = f),
+      },
+    );
+    void receive({ type: "ready", index: 0 });
+    return posted;
+  };
+  const source = 'filters:\n  and:\n    - file.inFolder("db")\nviews:\n  - type: table\n';
+  const first = await open(source);
+  await vi.waitFor(() => expect(first.filter((m) => m.type === "data")).toHaveLength(1));
+  const rows = first.find((m) => m.type === "data").data.rows;
+  expect(rows.map((r: Any) => r.rel)).toEqual(["db/a.md"]);
+  // Opened again: those rows before the notes are read.
+  slow = true;
+  const again = await open(source);
+  await vi.waitFor(() => expect(again.filter((m) => m.type === "data")).toHaveLength(1));
+  expect(again.find((m) => m.type === "data").data.rows).toEqual(rows);
+  // Another base in its place: nothing kept is shown for it.
+  const other = await open(source.replace('"db"', '"elsewhere"'));
+  await new Promise((r) => setTimeout(r, 20));
+  expect(other.filter((m) => m.type === "data")).toEqual([]);
+});

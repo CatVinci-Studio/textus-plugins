@@ -64,6 +64,7 @@ window.databaseEdges = function ($) {
   const edge = () => {
     const more = window.databaseMore(root, window.scrollX, window.scrollY, document.body.classList.contains("in-tab"), window.innerHeight);
     root.classList.toggle("more-right", more.right);
+    root.classList.toggle("scrolled-x", window.scrollX > 0);
     root.classList.toggle("more-below", more.below);
     cut(more.below);
   };

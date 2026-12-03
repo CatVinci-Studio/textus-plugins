@@ -5,6 +5,9 @@ html {
   /* The room a scroll bar takes is kept whether it shows or not: the page
      is as wide at every height, so its bar fits the same way. */
   scrollbar-gutter: stable;
+  /* What stays put as the page scrolls sideways is as wide as the frame
+     (100cqw), however wide the table under it. */
+  container-type: inline-size;
 }
 html,
 body {
@@ -16,7 +19,35 @@ body {
 }
 /* A .base file in a tab of its own: the gutter other file tabs keep. */
 body.in-tab {
-  padding: 0 var(--space-4);
+  --page-pad: var(--space-4);
+  padding: 0 var(--page-pad);
+}
+/* A table: the page is as wide as it, and scrolls sideways past the frame. */
+body.wide {
+  box-sizing: border-box;
+  width: max-content;
+  min-width: 100%;
+}
+/* The bar, the sorts and filters and the notes: one piece that never moves
+   as the table under it scrolls, either way. Opaque, over the rows and the
+   edge's fade going under it. */
+#chrome {
+  position: sticky;
+  top: 0;
+  left: 0;
+  z-index: 4;
+  display: flow-root;
+  box-sizing: border-box;
+  /* Over the tab's gutters too, so nothing scrolls by beside it. */
+  width: 100vw;
+  margin: 0 calc(-1 * var(--page-pad, 0px));
+  padding: 0 var(--page-pad, 0px);
+  background: var(--doc-bg, var(--ui-bg));
+}
+@supports (width: 100cqw) {
+  #chrome {
+    width: 100cqw;
+  }
 }
 /* No source button over a tab. */
 body.in-tab #bar {
@@ -44,25 +75,18 @@ body.in-tab #bar {
 }
 
 /* Table. The page scrolls both ways, not the table's frame: so its head
-   sticks to the top as the rows go by, as the browser draws it, and the bar
-   stays where it is when a wide table is scrolled sideways. */
+   sticks under the bar as the rows go by, and its title column at the left
+   as the columns do. */
 .tx-table-frame {
   overflow: clip;
   /* As wide as its columns: wider than the block, and the page scrolls. */
   width: fit-content;
   box-sizing: border-box;
 }
-#bar,
-#rules,
-#notes {
-  position: sticky;
-  left: 0;
-  max-width: 100vw;
-  box-sizing: border-box;
-}
 .tx-table th {
   position: sticky;
-  top: 0;
+  /* Under the bar, which view.js measures. */
+  top: var(--chrome-h, 0px);
   z-index: 2;
   /* Opaque over the rows going under it. */
   background:
@@ -72,6 +96,42 @@ body.in-tab #bar {
   user-select: none;
   -webkit-user-select: none;
 }
+/* The pages' titles stay at the left as the table scrolls sideways, over
+   the cells going under them; an edge shows where while it is scrolled. */
+.tx-table td.title {
+  position: sticky;
+  left: 0;
+  z-index: 1;
+  background: var(--doc-bg, var(--ui-bg));
+}
+.tx-table th[data-key="name"] {
+  left: 0;
+  z-index: 3;
+}
+@media (any-hover: hover) {
+  .tx-table tbody tr:hover > td.title {
+    background:
+      linear-gradient(var(--ui-hover), var(--ui-hover)),
+      var(--doc-bg, var(--ui-bg));
+  }
+}
+html.scrolled-x .tx-table :is(th[data-key="name"], td.title) {
+  box-shadow: var(--space-1) 0 var(--space-1) calc(-1 * var(--space-1)) color-mix(in srgb, var(--ui-text) 22%, transparent);
+}
+/* A page too narrow to hold the titles and more beside them (a phone):
+   they scroll with the rest, or they would be all there is to see. */
+@container (max-width: 35em) {
+  .tx-table td.title {
+    position: relative;
+  }
+  .tx-table th[data-key="name"] {
+    left: auto;
+  }
+  html.scrolled-x .tx-table :is(th[data-key="name"], td.title) {
+    box-shadow: none;
+  }
+}
+
 /* A column's grip, the editor tables' pill placed by the shared rule,
    shown while the pointer is on the head; the head itself drags too. Pulled,
    the column lifts (.tx-cell-lifted) and the others slide aside
@@ -164,7 +224,7 @@ body.in-tab #bar {
   cursor: text;
 }
 .tx-table td.title {
-  position: relative;
+  /* Sticky (above), it holds its open button too. */
   padding-right: calc(var(--control-height-sm) + var(--space-3));
   font-weight: 500;
   cursor: text;
@@ -227,45 +287,6 @@ body.in-tab #bar {
   text-decoration: underline;
 }
 
-/* Board: lists on the page's tint, records as cards. */
-/* The board is Textus's (tx-board, tx-lane); a list moves by its head. */
-.board {
-  padding-bottom: var(--space-2);
-}
-.lane-head {
-  cursor: grab;
-  user-select: none;
-  -webkit-user-select: none;
-}
-.lane-head .count {
-  color: var(--ui-muted);
-  font-size: var(--text-footnote);
-}
-.record {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-1);
-  padding: var(--space-3);
-  cursor: grab;
-  user-select: none;
-  -webkit-user-select: none;
-}
-.record .prop,
-.tile .prop {
-  min-width: 0;
-  color: var(--ui-muted);
-  font-size: var(--text-secondary);
-  overflow-wrap: anywhere;
-}
-/* A card is narrow: its tags wrap instead of running out of it. */
-.record .tags,
-.tile .tags {
-  flex-wrap: wrap;
-}
-.lane .new {
-  align-self: flex-start;
-}
-
 .problem {
   color: var(--ui-danger);
 }
@@ -307,79 +328,6 @@ body.in-tab #bar {
   border: none;
 }
 
-
-/* List */
-.rows-list {
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-.rows-list li {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: var(--space-2);
-  padding: var(--space-1) 0;
-  border-bottom: 1px solid var(--ui-border);
-}
-.rows-list .prop {
-  color: var(--ui-muted);
-  font-size: var(--text-footnote);
-}
-
-/* A date field's month, under it while it has the focus. */
-.date-pop {
-  position: absolute;
-  z-index: 10;
-  padding: var(--space-2);
-  border: 1px solid var(--ui-border);
-  border-radius: var(--shape-m);
-  background: var(--ui-surface, var(--ui-bg));
-  box-shadow: var(--shadow-popover);
-  user-select: none;
-}
-.date-pop-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--space-2);
-  margin-bottom: var(--space-1);
-  font-size: var(--text-secondary);
-}
-.date-pop-grid {
-  display: grid;
-  grid-template-columns: repeat(7, calc(var(--control-height) * 1.1));
-  justify-items: center;
-}
-.date-pop-weekday {
-  color: var(--ui-muted);
-  font-size: var(--text-caption, var(--text-secondary));
-}
-.date-pop-day {
-  width: calc(var(--control-height) * 1.05);
-  height: calc(var(--control-height) * 1.05);
-  padding: 0;
-  border: none;
-  border-radius: var(--shape-pill);
-  background: none;
-  color: inherit;
-  font: inherit;
-  font-size: var(--text-secondary);
-  cursor: pointer;
-}
-.date-pop-day:hover {
-  background: var(--ui-subtle);
-}
-.date-pop-day.other {
-  color: var(--ui-muted);
-}
-.date-pop-day.today {
-  box-shadow: inset 0 0 0 1px var(--ui-accent);
-}
-.date-pop-day.chosen {
-  background: var(--ui-accent-fill, var(--ui-accent));
-  color: var(--ui-on-fill, var(--ui-bg));
-}
 
 /* A view's tab is dragged to a new place: no text selected on the way (in
    WebKit a selection would start a drag of its own instead). */
@@ -433,6 +381,12 @@ html.more-right::after {
   pointer-events: none;
 }
 
+/* Its scroll bar stays in sight while more is past the right edge, not
+   only while scrolled (plugin-ui.css hides it at rest). */
+html.more-right::-webkit-scrollbar-thumb:horizontal {
+  background-color: color-mix(in srgb, var(--ui-muted) 35%, transparent);
+}
+
 /* More below a block's foot (the block in a document is held to Textus's
    height and scrolls inside): the foot fades, as the right edge does. */
 html.more-below::before {
@@ -461,32 +415,4 @@ html.more-below::before {
 html:not(.rows-below) #foot,
 html.rows-below::before {
   display: none;
-}
-
-/* A filter's values to tick, under its chip (filter-popover.js): the
-   shared bubble, its rows the list's. */
-.filter-popover {
-  position: absolute;
-  z-index: 5;
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-2);
-  min-width: 12em;
-}
-.filter-head {
-  display: flex;
-  align-items: center;
-  gap: var(--space-2);
-  color: var(--ui-muted);
-}
-.filter-boxes {
-  display: flex;
-  flex-direction: column;
-}
-.filter-box {
-  display: flex;
-  align-items: center;
-  gap: var(--space-2);
-  min-height: var(--control-height-sm);
-  cursor: pointer;
 }

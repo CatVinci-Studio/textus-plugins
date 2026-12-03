@@ -36,6 +36,8 @@ async function table(page: Page, n = 12, options: { inTab?: boolean; api?: "1.13
   await open(page, PLUGIN, "view.html", options);
   await receive(page, data(n, spec));
   await expect(page.locator(".tx-table tbody tr[data-rel]").first()).toBeVisible();
+  // The bar fits itself in the next frame.
+  await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
 }
 const cellOf = (page: Page, row: number, key: string) =>
   page.locator(".tx-table tbody tr[data-rel]").nth(row).locator(`td[data-key="${key}"]`);
@@ -207,4 +209,59 @@ test("closed while a cell is typed in, what was typed is kept", async ({ page })
   await page.keyboard.type("Dee");
   await page.evaluate(() => (window as unknown as { __close: () => void }).__close());
   expect(await sets(page)).toEqual([{ type: "set", rel: "Tasks/Task 01.md", key: "owner", value: "Dee" }]);
+});
+
+test("a table wider than its block scrolls under a bar that stays put, its titles kept at the left with an edge", async ({ page }) => {
+  await page.setViewportSize({ width: 600, height: 500 });
+  await table(page);
+  const box = async (selector: string) => (await page.locator(selector).first().boundingBox())!;
+  const add = await box("#add");
+  const filter = await box("#filter");
+  const status = await box(".tx-table tbody td[data-key='status']");
+  await page.evaluate(() => window.scrollTo(300, 0));
+  await expect.poll(() => page.evaluate(() => window.scrollX)).toBe(300);
+  // The bar and its tabs where they were; the cells gone by.
+  expect((await box("#add")).x).toBeCloseTo(add.x, 0);
+  expect((await box("#filter")).x).toBeCloseTo(filter.x, 0);
+  expect((await box(".tx-table tbody td[data-key='status']")).x).toBeCloseTo(status.x - 300, 0);
+  // The titles, head and rows, at the left edge, with their edge.
+  expect((await box(".tx-table th[data-key='name']")).x).toBeCloseTo(0, 0);
+  expect((await box(".tx-table td.title")).x).toBeCloseTo(0, 0);
+  const edge = () => page.locator(".tx-table td.title").first().evaluate((td) => getComputedStyle(td).boxShadow);
+  await expect.poll(edge).not.toBe("none");
+  // More past the right edge: its scroll bar shown, not only while scrolled.
+  await expect(page.locator("html")).toHaveClass(/more-right/);
+});
+
+test("on a phone's narrow block the titles scroll with the rest, or they'd be all there is", async ({ page }) => {
+  await page.setViewportSize({ width: 360, height: 500 });
+  await table(page);
+  await page.evaluate(() => window.scrollTo(200, 0));
+  await expect.poll(() => page.evaluate(() => window.scrollX)).toBe(200);
+  expect((await page.locator(".tx-table td.title").first().boundingBox())!.x).toBeLessThan(-100);
+});
+
+test("a narrow table asks for no less than its bar needs to show the view tabs", async ({ page }) => {
+  await table(page, 3);
+  await receive(page, {
+    ...data(3),
+    data: { ...data(3).data, columns: [], views: ["Every task, by when it is due", "Every task, by who has it", "Done this week"].map((name) => ({ name, type: "table" })) },
+  });
+  const frame = await page.locator(".tx-table-frame").evaluate((f) => (f as HTMLElement).offsetWidth);
+  const bar = await page.evaluate(() => (window as any).databaseBarMin((id: string) => document.getElementById(id)));
+  expect(bar).toBeGreaterThan(frame);
+  const widths = async () => (await sent(page)).filter((m: any) => "contentWidth" in m).map((m: any) => m.contentWidth);
+  const gutter = await page.evaluate(() => innerWidth - document.documentElement.clientWidth);
+  await expect.poll(async () => (await widths()).at(-1)).toBe(Math.ceil(bar + gutter));
+});
+
+test("in a .base tab the bar and the table's head stay as the rows scroll by", async ({ page }) => {
+  await page.setViewportSize({ width: 900, height: 400 });
+  await table(page, 60, { inTab: true });
+  await page.evaluate(() => window.scrollTo(0, 300));
+  await expect.poll(() => page.evaluate(() => window.scrollY)).toBe(300);
+  const chrome = (await page.locator("#chrome").boundingBox())!;
+  expect(chrome.y).toBeCloseTo(0, 0);
+  // Rows coming in as they are scrolled to may redraw the head: its place once settled.
+  await expect.poll(async () => Math.round((await page.locator(".tx-table th[data-key='name']").boundingBox())!.y)).toBe(Math.round(chrome.y + chrome.height));
 });
