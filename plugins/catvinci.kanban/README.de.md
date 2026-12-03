@@ -37,6 +37,7 @@ kanban-plugin: board
 
 ## Änderungen
 
+- **0.4.15** - A card dragged with the mouse below a shorter list, or over its head, goes into that list where you let it go, instead of back where it was. A move made just before the board closes or goes out of sight is saved.
 - **0.4.14** - On a phone or tablet, hold a card a moment to drag it within a list or to another; at the screen's edge on a phone the board turns to the next list, and the page no longer scrolls under the card. Held and let go without moving, a card opens its menu. Dragged near the board's edge, the board scrolls, and a card let go below a short list goes into that list.
 - **0.4.13** - A card's ⋯ menu (or a right-click) moves it to another list or deletes it, with Undo, instead of an × that deleted at once - always showing on a touch screen. A new list starts with its name being written. On a phone a list fills the screen and a swipe settles on the next; in a narrow tab, Edit as Markdown goes into the ⋯ menu.
 - **0.4.12** - Cards and lists make way at the pace of the rest of Textus.

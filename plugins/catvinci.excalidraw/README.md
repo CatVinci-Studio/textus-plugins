@@ -13,6 +13,7 @@ The plugin asks to read and write files: it reads the drawing and the pictures i
 
 ## Changes
 
+- **0.2.0** - A stroke made just before the tab closes is no longer lost. With Textus 1.4.11, Cmd + and Cmd - (Ctrl on Windows) and a pinch over the tab zoom the drawing.
 - **0.1.3** - Its icon is Excalidraw's own logo.
 - **0.1.2** - Its page is in every language Textus speaks.
 - **0.1.1** - Its package lists the libraries it carries, with their licenses.

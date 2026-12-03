@@ -319,6 +319,8 @@
     fitWidth = false;
     zoomTo(next, x, y);
   }
+  // Cmd +/- and a pinch over the tab (Textus 1.13) zoom the pages.
+  window.pageZoom(api, (factor) => setScale(scale * factor));
   $("zoom-in").onclick = () => setScale(scale * 1.25);
   $("zoom-out").onclick = () => setScale(scale / 1.25);
   $("zoom").onclick = () => {

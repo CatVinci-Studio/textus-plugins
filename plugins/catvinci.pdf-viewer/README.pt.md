@@ -15,6 +15,7 @@ Não pede permissões: o Textus entrega a ele o PDF que você abre.
 
 ## Alterações
 
+- **0.2.10** - With Textus 1.4.11, Cmd + and Cmd - (Ctrl on Windows) and a pinch over the tab zoom the pages.
 - **0.2.9** - Its page shows its list of changes in English in every language.
 - **0.2.8** - Its package lists the libraries it carries, with their licenses.
 - **0.2.7** - The page follows Textus's language by itself. Needs Textus 1.4.3.

@@ -21,6 +21,8 @@
     onOpen: (path, beside) =>
       api.postMessage({ type: "open", path: path, beside: beside }),
   });
+  // The full graph's tab: Cmd +/- and a pinch over it zoom the graph.
+  window.pageZoom(api, view.zoomBy);
   if ($("fit")) {
     $("fit").textContent = t("fit");
     $("fit").onclick = () => view.zoomToFit();

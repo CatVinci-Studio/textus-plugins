@@ -1,7 +1,7 @@
 {
   "id": "catvinci.graph",
   "name": "%name%",
-  "version": "0.5.10",
+  "version": "0.5.11",
   "publisher": "catvinci",
   "author": "CatVinci Studio",
   "description": "%description%",
@@ -56,6 +56,7 @@
     "views": [
       {
         "id": "catvinci.graph.global",
+        "zoom": "page",
         "title": "%name%"
       }
     ],

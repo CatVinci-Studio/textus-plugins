@@ -352,4 +352,55 @@ describe("a board's columns", () => {
     fire("pointerup", 300, 400);
     expect(dropped).toEqual([second, 0]);
   });
+
+  it("take a card the mouse lets go below a short column's last card, not back in its own", () => {
+    const g = globalThis as Record<string, unknown>;
+    g.innerWidth = 1000;
+    g.innerHeight = 800;
+    g.getComputedStyle = () => ({
+      overflowX: "visible",
+      overflowY: "visible",
+      scrollSnapType: "none",
+    });
+    const column = (left: number, height: number) => {
+      const l = node({ left, top: 50, width: 200, height });
+      const kids: { parentNode: unknown }[] = [];
+      return Object.assign(l, {
+        kids,
+        append(n: { parentNode: unknown }) {
+          kids.push(n);
+          n.parentNode = l;
+        },
+      });
+    };
+    const first = column(0, 600);
+    const second = column(250, 100);
+    const kept = node({ left: 260, top: 60, width: 180, height: 40 });
+    kept.parentNode = second;
+    second.kids.push(kept);
+    const item = node({ left: 10, top: 300, width: 180, height: 40 });
+    item.parentNode = first;
+    first.kids.push(item);
+    // The card follows the DOM: inserted after `kept`, it is in `second`.
+    (kept as unknown as { after: (n: { parentNode: unknown }) => void }).after = (n) => {
+      first.kids.splice(first.kids.indexOf(n), 1);
+      second.kids.push(n);
+      n.parentNode = second;
+    };
+    let dropped: unknown = null;
+    drag.sortable(
+      { button: 0, clientX: 50, clientY: 310 },
+      {
+        item,
+        lists: () => [first, second],
+        itemsOf: (l: { kids: unknown[] }) => l.kids,
+        onDrop: (list: unknown, index: number) => (dropped = [list, index]),
+      },
+    );
+    // Across at the card's own height: well below the short column's foot.
+    fire("pointermove", 120, 310);
+    fire("pointermove", 330, 310);
+    fire("pointerup", 330, 310);
+    expect(dropped).toEqual([second, 1]);
+  });
 });

@@ -393,16 +393,18 @@
         return n !== item;
       });
     }
-    /** The item to its place for a pointer at x, y. A finger at the
-     *  window's edge or past a short list counts for the list beside it. */
+    /** The item to its place for a pointer at x, y. Past a short list
+     *  (below a board's column, over its head) it counts for the list
+     *  across whose span it is, and so does a finger at the window's edge. */
     function place(x, y) {
       var list =
         listAt(x, y) ||
-        (finger &&
-          listBeside(
-            Math.min(Math.max(x, EDGE), root.innerWidth - EDGE),
-            Math.min(Math.max(y, EDGE), root.innerHeight - EDGE),
-          ));
+        (finger
+          ? listBeside(
+              Math.min(Math.max(x, EDGE), root.innerWidth - EDGE),
+              Math.min(Math.max(y, EDGE), root.innerHeight - EDGE),
+            )
+          : listBeside(x, y));
       if (!list) return;
       over = list;
       var rest = others(list);

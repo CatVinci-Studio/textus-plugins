@@ -124,5 +124,10 @@
   "catvinci.excalidraw/fonts/Lilita/": "@excalidraw/excalidraw/dist/prod/fonts/Lilita/",
   "catvinci.excalidraw/fonts/ComicShanns/": "@excalidraw/excalidraw/dist/prod/fonts/ComicShanns/",
   "catvinci.excalidraw/fonts/Liberation/": "@excalidraw/excalidraw/dist/prod/fonts/Liberation/",
-  "catvinci.excalidraw/fonts/Assistant/": "@excalidraw/excalidraw/dist/prod/fonts/Assistant/"
+  "catvinci.excalidraw/fonts/Assistant/": "@excalidraw/excalidraw/dist/prod/fonts/Assistant/",
+  "catvinci.excalidraw/lib/page-zoom.js": "./shared/page-zoom.js",
+  "catvinci.canvas/lib/page-zoom.js": "./shared/page-zoom.js",
+  "catvinci.graph/lib/page-zoom.js": "./shared/page-zoom.js",
+  "catvinci.pdf-viewer/lib/page-zoom.js": "./shared/page-zoom.js",
+  "catvinci.image-viewer/lib/page-zoom.js": "./shared/page-zoom.js"
 }

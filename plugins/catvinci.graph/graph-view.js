@@ -426,20 +426,26 @@
       function (e) {
         e.preventDefault();
         const p = point(e);
-        const before = toWorld(p.x, p.y);
-        fitted = false;
-        view.k = Math.min(
-          4,
-          // A pinch sends many small steps, a mouse wheel few large ones.
-          Math.max(0.15, view.k * Math.exp(-Math.max(-12, Math.min(12, e.deltaY)) * 0.01)),
-        );
-        const after = toWorld(p.x, p.y);
-        view.x += after.x - before.x;
-        view.y += after.y - before.y;
-        draw();
+        // A pinch sends many small steps, a mouse wheel few large ones.
+        zoomAt(Math.exp(-Math.max(-12, Math.min(12, e.deltaY)) * 0.01), p.x, p.y);
       },
       { passive: false },
     );
+    /** The graph zoomed by `factor` about the point (px, py) of the
+     *  canvas, which stays where it is; the middle when none is given. */
+    function zoomAt(factor, px, py) {
+      if (px == null) {
+        px = size.w / 2;
+        py = size.h / 2;
+      }
+      const before = toWorld(px, py);
+      fitted = false;
+      view.k = Math.min(4, Math.max(0.15, view.k * factor));
+      const after = toWorld(px, py);
+      view.x += after.x - before.x;
+      view.y += after.y - before.y;
+      draw();
+    }
     canvas.addEventListener("pointerleave", function (e) {
       if (hover && e.pointerType !== "touch") {
         hover = null;
@@ -472,6 +478,7 @@
       setFocus: setFocus,
       setGroups: setGroups,
       zoomToFit: fit,
+      zoomBy: (factor) => zoomAt(factor),
       nodeCount: () => nodes.length,
       moving: () => alpha > 0.02,
       edgeCount: () => edges.length,

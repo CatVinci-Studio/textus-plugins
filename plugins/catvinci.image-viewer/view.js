@@ -74,6 +74,8 @@
     show();
   }
   const current = () => (fit ? scaleNow() : zoom);
+  // Cmd +/- and a pinch over the tab (Textus 1.13) zoom the picture.
+  window.pageZoom(api, (factor) => setZoom(current() * factor));
   $("zoom-in").onclick = () => setZoom(current() * 1.25);
   $("zoom-out").onclick = () => setZoom(current() / 1.25);
   const toFit = () => {
