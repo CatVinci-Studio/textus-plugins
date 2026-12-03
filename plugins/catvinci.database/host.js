@@ -4,7 +4,7 @@
 // view go to those notes' front matter, or to the base's own views; New
 // makes a note. Also Textus AI's tools for databases.
 
-/* global database, dataview, folderPaths, activatePages, linkStyle, pages */
+/* global database, dataview, folderPaths, activatePages, linkStyle, pages, lastDrawn */
 const t = (key, ...args) => textus.l10n.t(key, ...args);
 
 let root = null;
@@ -191,11 +191,14 @@ function draw(target, webview, context) {
       if (mine !== sent) return;
       const text = JSON.stringify(data);
       if (fresh !== true && text === last) return;
+      const changed = text !== last;
       last = text;
       webview.postMessage({ type: "data", data });
+      if (changed && !data.error && !data.missing) void drawn.write(index, data);
     };
     // Each reader's view, on this device only: not in the file.
     const store = context.storage.global;
+    const drawn = lastDrawn(context, target);
     const remembered = () => store.get("view:" + target.key()).then((v) => v || {}, () => ({}));
     const remember = async (change) =>
       store.set("view:" + target.key(), Object.assign(await remembered(), change)).catch(() => {});
@@ -217,6 +220,9 @@ function draw(target, webview, context) {
           const kept = await remembered();
           index = typeof kept.index === "number" ? kept.index : m.index | 0;
           webview.postMessage({ type: "selected", index });
+          root = await textus.files.root();
+          const shown = root && (await drawn.read(index));
+          if (shown && !last) webview.postMessage({ type: "data", data: shown });
           return send(true);
         }
         case "select":

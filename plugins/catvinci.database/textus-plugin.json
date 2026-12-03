@@ -1,7 +1,7 @@
 {
   "id": "catvinci.database",
   "name": "%name%",
-  "version": "0.9.0",
+  "version": "0.10.0",
   "publisher": "catvinci",
   "author": "CatVinci Studio",
   "description": "%description%",
@@ -24,6 +24,7 @@
     "pages-host.js",
     "dataview.js",
     "ai-tools.js",
+    "drawn.js",
     "host.js"
   ],
   "permissions": [

@@ -24,7 +24,7 @@ export function html(plugin: string, page: string, options: { inTab?: boolean; a
     .replace(/<script src="textus-resource:([^"]+)"><\/script>/g, (_m, name) => `<script>${file(plugin, name).replace(/<\/script/g, "<\\/script")}</script>`);
   if (options.inTab) out = out.replace("<body>", '<body class="in-tab">');
   const stub = `<script>(${apiStub.toString()})(${JSON.stringify(strings)}, ${JSON.stringify(options.api ?? "1.13")});</script>`;
-  return out.replace("<head>", `<head>${stub}<style>:root{--ui-accent:rgb(0, 102, 255);--space-1:4px;--space-2:8px;--control-height:28px;--control-height-sm:24px}.tx-table{border-collapse:collapse}.tx-table td,.tx-table th{border:1px solid #ddd;padding:0 8px}.tx-table-grip{display:inline-block;width:12px;height:8px}</style>`);
+  return out.replace("<head>", `<head>${stub}<style>:root{--ui-accent:rgb(0, 102, 255);--ui-text:rgb(20, 20, 20);--space-1:4px;--space-2:8px;--control-height:28px;--control-height-sm:24px}.tx-table{border-collapse:collapse}.tx-table td,.tx-table th{border:1px solid #ddd;padding:0 8px}.tx-table-grip{display:inline-block;width:12px;height:8px}</style>`);
 }
 
 /** Runs in the page, before its scripts. */
