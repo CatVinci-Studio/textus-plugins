@@ -156,7 +156,8 @@ var providers = {
     plainHttp: false,
     layout: "plain",
     safeWrite: false,
-    pace: { concurrent: 1, gap: 200, busyWait: 6e4, busyTries: 3 }
+    pace: { concurrent: 1, gap: 200, busyWait: 3e4, busyTries: 2 },
+    quota: { limit: 550, stopAt: 480, resumeBelow: 150 }
   }
 };
 var unencrypted = (endpoint) => /^http:\/\//i.test(endpoint.trim());
@@ -691,1031 +692,6 @@ function parseBase(raw) {
   return b;
 }
 
-// development/cloud-sync/src/encryption.ts
-var ENCRYPTION_FORMAT = "textus-cloud-sync-e2ee/1";
-var KDF_ITERATIONS = 6e5;
-var MAGIC = new Uint8Array([84, 67, 83, 50]);
-var CHECK = new TextEncoder().encode("Textus encrypted workspace key check");
-var encoder = new TextEncoder();
-var hex = (bytes) => Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("");
-var unhex = (value) => Uint8Array.from(value.match(/../g) ?? [], (part) => parseInt(part, 16));
-var header = (m) => ({
-  format: m.format,
-  repositoryId: m.repositoryId,
-  kdf: m.kdf,
-  iterations: m.iterations,
-  salt: m.salt
-});
-function validatePassword(password) {
-  if (password.length < 12 || password.length > 1024 || !password.trim())
-    throw new SyncError("syncPasswordRequired");
-}
-function parseEncryptionMetadata(raw) {
-  try {
-    if (raw.length > 8192) throw new Error();
-    const m = JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(raw));
-    if (m?.format === "textus-cloud-sync/1")
-      throw new SyncError("legacyRemote");
-    if (m?.format !== ENCRYPTION_FORMAT || typeof m.repositoryId !== "string" || !/^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(m.repositoryId) || m.kdf !== "PBKDF2-SHA256" || m.iterations !== KDF_ITERATIONS || typeof m.salt !== "string" || !/^[0-9a-f]{64}$/.test(m.salt) || typeof m.verifier !== "string" || !new RegExp(`^[0-9a-f]{${(CHECK.length + 32) * 2}}$`).test(m.verifier))
-      throw new Error();
-    return { ...header(m), verifier: m.verifier };
-  } catch (error) {
-    if (error instanceof SyncError) throw error;
-    throw new SyncError("invalidEncryptionMetadata");
-  }
-}
-var Cipher = class _Cipher {
-  constructor(encryptionKey, nameKey, context) {
-    this.encryptionKey = encryptionKey;
-    this.nameKey = nameKey;
-    this.context = context;
-  }
-  static async derive(password, metadata) {
-    validatePassword(password);
-    const passwordBytes = encoder.encode(password);
-    const material = await crypto.subtle.importKey(
-      "raw",
-      passwordBytes,
-      "PBKDF2",
-      false,
-      ["deriveBits"]
-    );
-    passwordBytes.fill(0);
-    const master = await crypto.subtle.deriveBits(
-      {
-        name: "PBKDF2",
-        hash: "SHA-256",
-        salt: unhex(metadata.salt),
-        iterations: KDF_ITERATIONS
-      },
-      material,
-      256
-    );
-    const root = await crypto.subtle.importKey("raw", master, "HKDF", false, [
-      "deriveKey"
-    ]);
-    new Uint8Array(master).fill(0);
-    const derive = (purpose) => ({
-      name: "HKDF",
-      hash: "SHA-256",
-      salt: encoder.encode(metadata.repositoryId),
-      info: encoder.encode(`${ENCRYPTION_FORMAT}/${purpose}`)
-    });
-    const encryptionKey = await crypto.subtle.deriveKey(
-      derive("content"),
-      root,
-      { name: "AES-GCM", length: 256 },
-      false,
-      ["encrypt", "decrypt"]
-    );
-    const nameKey = await crypto.subtle.deriveKey(
-      derive("names"),
-      root,
-      { name: "HMAC", hash: "SHA-256", length: 256 },
-      false,
-      ["sign"]
-    );
-    return new _Cipher(encryptionKey, nameKey, JSON.stringify(header(metadata)));
-  }
-  async seal(key, plain) {
-    if (plain.length > MAX_MANIFEST_SIZE) throw new SyncError("tooManyFiles");
-    const iv = crypto.getRandomValues(new Uint8Array(12));
-    const body = new Uint8Array(
-      await crypto.subtle.encrypt(
-        {
-          name: "AES-GCM",
-          iv,
-          tagLength: 128,
-          additionalData: encoder.encode(`${this.context}
-${key}`)
-        },
-        this.encryptionKey,
-        plain.slice().buffer
-      )
-    );
-    const result = new Uint8Array(16 + body.length);
-    result.set(MAGIC);
-    result.set(iv, 4);
-    result.set(body, 16);
-    return result;
-  }
-  async open(key, encrypted) {
-    try {
-      if (encrypted.length < 32 || encrypted.length > MAX_MANIFEST_SIZE + 32 || MAGIC.some((byte, i) => byte !== encrypted[i]))
-        throw new Error();
-      return new Uint8Array(
-        await crypto.subtle.decrypt(
-          {
-            name: "AES-GCM",
-            iv: encrypted.slice(4, 16),
-            tagLength: 128,
-            additionalData: encoder.encode(`${this.context}
-${key}`)
-          },
-          this.encryptionKey,
-          encrypted.slice(16).buffer
-        )
-      );
-    } catch {
-      throw new SyncError("encryptedDataInvalid");
-    }
-  }
-  async name(key) {
-    return hex(
-      new Uint8Array(
-        await crypto.subtle.sign("HMAC", this.nameKey, encoder.encode(key))
-      )
-    );
-  }
-};
-async function newEncryption(password) {
-  const h = {
-    format: ENCRYPTION_FORMAT,
-    repositoryId: crypto.randomUUID(),
-    kdf: "PBKDF2-SHA256",
-    iterations: KDF_ITERATIONS,
-    salt: hex(crypto.getRandomValues(new Uint8Array(32)))
-  };
-  const cipher = await Cipher.derive(password, h);
-  const metadata = {
-    ...h,
-    verifier: hex(await cipher.seal("key-check", CHECK))
-  };
-  return { cipher, metadata, fingerprint: await hash(encode(metadata)) };
-}
-async function unlockEncryption(raw, password, pin) {
-  const metadata = parseEncryptionMetadata(raw);
-  const fingerprint = await hash(encode(metadata));
-  if (pin && pin !== fingerprint) throw new SyncError("encryptionChanged");
-  const cipher = await Cipher.derive(password, metadata);
-  try {
-    const check = await cipher.open("key-check", unhex(metadata.verifier));
-    if (check.length !== CHECK.length || CHECK.some((b, i) => b !== check[i]))
-      throw new Error();
-  } catch {
-    throw new SyncError("invalidSyncPassword");
-  }
-  return { cipher, metadata, fingerprint };
-}
-
-// node_modules/aws4fetch/dist/aws4fetch.esm.mjs
-/**
- * @license MIT <https://opensource.org/licenses/MIT>
- * @copyright Michael Hart 2024
- */
-var encoder2 = new TextEncoder();
-var HOST_SERVICES = {
-  appstream2: "appstream",
-  cloudhsmv2: "cloudhsm",
-  email: "ses",
-  marketplace: "aws-marketplace",
-  mobile: "AWSMobileHubService",
-  pinpoint: "mobiletargeting",
-  queue: "sqs",
-  "git-codecommit": "codecommit",
-  "mturk-requester-sandbox": "mturk-requester",
-  "personalize-runtime": "personalize"
-};
-var UNSIGNABLE_HEADERS = /* @__PURE__ */ new Set([
-  "authorization",
-  "content-type",
-  "content-length",
-  "user-agent",
-  "presigned-expires",
-  "expect",
-  "x-amzn-trace-id",
-  "range",
-  "connection"
-]);
-var AwsV4Signer = class {
-  constructor({ method, url, headers, body, accessKeyId, secretAccessKey, sessionToken, service, region, cache, datetime, signQuery, appendSessionToken, allHeaders, singleEncode }) {
-    if (url == null) throw new TypeError("url is a required option");
-    if (accessKeyId == null) throw new TypeError("accessKeyId is a required option");
-    if (secretAccessKey == null) throw new TypeError("secretAccessKey is a required option");
-    this.method = method || (body ? "POST" : "GET");
-    this.url = new URL(url);
-    this.headers = new Headers(headers || {});
-    this.body = body;
-    this.accessKeyId = accessKeyId;
-    this.secretAccessKey = secretAccessKey;
-    this.sessionToken = sessionToken;
-    let guessedService, guessedRegion;
-    if (!service || !region) {
-      [guessedService, guessedRegion] = guessServiceRegion(this.url, this.headers);
-    }
-    this.service = service || guessedService || "";
-    this.region = region || guessedRegion || "us-east-1";
-    this.cache = cache || /* @__PURE__ */ new Map();
-    this.datetime = datetime || (/* @__PURE__ */ new Date()).toISOString().replace(/[:-]|\.\d{3}/g, "");
-    this.signQuery = signQuery;
-    this.appendSessionToken = appendSessionToken || this.service === "iotdevicegateway";
-    this.headers.delete("Host");
-    if (this.service === "s3" && !this.signQuery && !this.headers.has("X-Amz-Content-Sha256")) {
-      this.headers.set("X-Amz-Content-Sha256", "UNSIGNED-PAYLOAD");
-    }
-    const params = this.signQuery ? this.url.searchParams : this.headers;
-    params.set("X-Amz-Date", this.datetime);
-    if (this.sessionToken && !this.appendSessionToken) {
-      params.set("X-Amz-Security-Token", this.sessionToken);
-    }
-    this.signableHeaders = ["host", ...this.headers.keys()].filter((header2) => allHeaders || !UNSIGNABLE_HEADERS.has(header2)).sort();
-    this.signedHeaders = this.signableHeaders.join(";");
-    this.canonicalHeaders = this.signableHeaders.map((header2) => header2 + ":" + (header2 === "host" ? this.url.host : (this.headers.get(header2) || "").replace(/\s+/g, " "))).join("\n");
-    this.credentialString = [this.datetime.slice(0, 8), this.region, this.service, "aws4_request"].join("/");
-    if (this.signQuery) {
-      if (this.service === "s3" && !params.has("X-Amz-Expires")) {
-        params.set("X-Amz-Expires", "86400");
-      }
-      params.set("X-Amz-Algorithm", "AWS4-HMAC-SHA256");
-      params.set("X-Amz-Credential", this.accessKeyId + "/" + this.credentialString);
-      params.set("X-Amz-SignedHeaders", this.signedHeaders);
-    }
-    if (this.service === "s3") {
-      try {
-        this.encodedPath = decodeURIComponent(this.url.pathname.replace(/\+/g, " "));
-      } catch (e) {
-        this.encodedPath = this.url.pathname;
-      }
-    } else {
-      this.encodedPath = this.url.pathname.replace(/\/+/g, "/");
-    }
-    if (!singleEncode) {
-      this.encodedPath = encodeURIComponent(this.encodedPath).replace(/%2F/g, "/");
-    }
-    this.encodedPath = encodeRfc3986(this.encodedPath);
-    const seenKeys = /* @__PURE__ */ new Set();
-    this.encodedSearch = [...this.url.searchParams].filter(([k]) => {
-      if (!k) return false;
-      if (this.service === "s3") {
-        if (seenKeys.has(k)) return false;
-        seenKeys.add(k);
-      }
-      return true;
-    }).map((pair) => pair.map((p) => encodeRfc3986(encodeURIComponent(p)))).sort(([k1, v1], [k2, v2]) => k1 < k2 ? -1 : k1 > k2 ? 1 : v1 < v2 ? -1 : v1 > v2 ? 1 : 0).map((pair) => pair.join("=")).join("&");
-  }
-  async sign() {
-    if (this.signQuery) {
-      this.url.searchParams.set("X-Amz-Signature", await this.signature());
-      if (this.sessionToken && this.appendSessionToken) {
-        this.url.searchParams.set("X-Amz-Security-Token", this.sessionToken);
-      }
-    } else {
-      this.headers.set("Authorization", await this.authHeader());
-    }
-    return {
-      method: this.method,
-      url: this.url,
-      headers: this.headers,
-      body: this.body
-    };
-  }
-  async authHeader() {
-    return [
-      "AWS4-HMAC-SHA256 Credential=" + this.accessKeyId + "/" + this.credentialString,
-      "SignedHeaders=" + this.signedHeaders,
-      "Signature=" + await this.signature()
-    ].join(", ");
-  }
-  async signature() {
-    const date = this.datetime.slice(0, 8);
-    const cacheKey = [this.secretAccessKey, date, this.region, this.service].join();
-    let kCredentials = this.cache.get(cacheKey);
-    if (!kCredentials) {
-      const kDate = await hmac("AWS4" + this.secretAccessKey, date);
-      const kRegion = await hmac(kDate, this.region);
-      const kService = await hmac(kRegion, this.service);
-      kCredentials = await hmac(kService, "aws4_request");
-      this.cache.set(cacheKey, kCredentials);
-    }
-    return buf2hex(await hmac(kCredentials, await this.stringToSign()));
-  }
-  async stringToSign() {
-    return [
-      "AWS4-HMAC-SHA256",
-      this.datetime,
-      this.credentialString,
-      buf2hex(await hash2(await this.canonicalString()))
-    ].join("\n");
-  }
-  async canonicalString() {
-    return [
-      this.method.toUpperCase(),
-      this.encodedPath,
-      this.encodedSearch,
-      this.canonicalHeaders + "\n",
-      this.signedHeaders,
-      await this.hexBodyHash()
-    ].join("\n");
-  }
-  async hexBodyHash() {
-    let hashHeader = this.headers.get("X-Amz-Content-Sha256") || (this.service === "s3" && this.signQuery ? "UNSIGNED-PAYLOAD" : null);
-    if (hashHeader == null) {
-      if (this.body && typeof this.body !== "string" && !("byteLength" in this.body)) {
-        throw new Error("body must be a string, ArrayBuffer or ArrayBufferView, unless you include the X-Amz-Content-Sha256 header");
-      }
-      hashHeader = buf2hex(await hash2(this.body || ""));
-    }
-    return hashHeader;
-  }
-};
-async function hmac(key, string) {
-  const cryptoKey = await crypto.subtle.importKey(
-    "raw",
-    typeof key === "string" ? encoder2.encode(key) : key,
-    { name: "HMAC", hash: { name: "SHA-256" } },
-    false,
-    ["sign"]
-  );
-  return crypto.subtle.sign("HMAC", cryptoKey, encoder2.encode(string));
-}
-async function hash2(content) {
-  return crypto.subtle.digest("SHA-256", typeof content === "string" ? encoder2.encode(content) : content);
-}
-var HEX_CHARS = ["0", "1", "2", "3", "4", "5", "6", "7", "8", "9", "a", "b", "c", "d", "e", "f"];
-function buf2hex(arrayBuffer) {
-  const buffer = new Uint8Array(arrayBuffer);
-  let out = "";
-  for (let idx = 0; idx < buffer.length; idx++) {
-    const n = buffer[idx];
-    out += HEX_CHARS[n >>> 4 & 15];
-    out += HEX_CHARS[n & 15];
-  }
-  return out;
-}
-function encodeRfc3986(urlEncodedStr) {
-  return urlEncodedStr.replace(/[!'()*]/g, (c) => "%" + c.charCodeAt(0).toString(16).toUpperCase());
-}
-function guessServiceRegion(url, headers) {
-  const { hostname, pathname } = url;
-  if (hostname.endsWith(".on.aws")) {
-    const match2 = hostname.match(/^[^.]{1,63}\.lambda-url\.([^.]{1,63})\.on\.aws$/);
-    return match2 != null ? ["lambda", match2[1] || ""] : ["", ""];
-  }
-  if (hostname.endsWith(".r2.cloudflarestorage.com")) {
-    return ["s3", "auto"];
-  }
-  if (hostname.endsWith(".backblazeb2.com")) {
-    const match2 = hostname.match(/^(?:[^.]{1,63}\.)?s3\.([^.]{1,63})\.backblazeb2\.com$/);
-    return match2 != null ? ["s3", match2[1] || ""] : ["", ""];
-  }
-  const match = hostname.replace("dualstack.", "").match(/([^.]{1,63})\.(?:([^.]{0,63})\.)?amazonaws\.com(?:\.cn)?$/);
-  let service = match && match[1] || "";
-  let region = match && match[2];
-  if (region === "us-gov") {
-    region = "us-gov-west-1";
-  } else if (region === "s3" || region === "s3-accelerate") {
-    region = "us-east-1";
-    service = "s3";
-  } else if (service === "iot") {
-    if (hostname.startsWith("iot.")) {
-      service = "execute-api";
-    } else if (hostname.startsWith("data.jobs.iot.")) {
-      service = "iot-jobs-data";
-    } else {
-      service = pathname === "/mqtt" ? "iotdevicegateway" : "iotdata";
-    }
-  } else if (service === "autoscaling") {
-    const targetPrefix = (headers.get("X-Amz-Target") || "").split(".")[0];
-    if (targetPrefix === "AnyScaleFrontendService") {
-      service = "application-autoscaling";
-    } else if (targetPrefix === "AnyScaleScalingPlannerFrontendService") {
-      service = "autoscaling-plans";
-    }
-  } else if (region == null && service.startsWith("s3-")) {
-    region = service.slice(3).replace(/^fips-|^external-1/, "");
-    service = "s3";
-  } else if (service.endsWith("-fips")) {
-    service = service.slice(0, -5);
-  } else if (region && /-\d$/.test(service) && !/-\d$/.test(region)) {
-    [service, region] = [region, service];
-  }
-  return [HOST_SERVICES[service] || service, region || ""];
-}
-
-// development/cloud-sync/src/request-log.ts
-var KEPT = 400;
-var OWN = /* @__PURE__ */ new Set([
-  "v1",
-  "v2",
-  "blocks",
-  "snapshots",
-  "probes",
-  "pending",
-  "tmp",
-  "head.json",
-  "head.bin",
-  "lock.json",
-  "history.json",
-  "history.bin",
-  ".textus-sync",
-  "state.json"
-]);
-var UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/;
-function maskPart(part, previous) {
-  if (OWN.has(part)) return part;
-  const temporary = /^(.*)\.tmp-[0-9a-f-]{36}$/.exec(part);
-  if (temporary) return `${maskPart(temporary[1], previous)}.tmp-<uuid>`;
-  const uuid = UUID.exec(part);
-  if (uuid) return `<uuid>${part.slice(36)}`;
-  if (/^[0-9a-f]{64}$/.test(part)) return "<hash>";
-  if (previous === "blocks" && /^[0-9a-f]{2}$/.test(part)) return "<xx>";
-  const ext = /\.([A-Za-z0-9]{1,8})$/.exec(part)?.[1];
-  return ext ? `<name>.${ext.toLowerCase()}` : "<name>";
-}
-function maskPath(relative) {
-  if (!relative) return "<folder>/";
-  const parts = relative.split("/");
-  const out = parts.map(
-    (p, i) => p === "" ? "" : maskPart(safeDecode(p), safeDecode(parts[i - 1] ?? ""))
-  );
-  return `<folder>/${out.join("/")}`;
-}
-function safeDecode(part) {
-  try {
-    return decodeURIComponent(part);
-  } catch {
-    return part;
-  }
-}
-function reasonOf(body) {
-  const match = /<(?:[\w-]+:)?exception>\s*([A-Za-z][\w.]{0,60})\s*</.exec(body) ?? /<Code>\s*([A-Za-z][\w.]{0,60})\s*<\/Code>/.exec(body);
-  return match?.[1];
-}
-var RequestLog = class {
-  constructor() {
-    __publicField(this, "entries", []);
-    __publicField(this, "started", Date.now());
-    /** Recorded only while on: the person turns it on to report a problem. */
-    __publicField(this, "on", false);
-  }
-  add(entry2, startedAt) {
-    if (!this.on) return;
-    this.entries.push({ ...entry2, at: startedAt - this.started });
-    if (this.entries.length > KEPT) this.entries.splice(0, KEPT / 4);
-  }
-  clear() {
-    this.entries = [];
-    this.started = Date.now();
-  }
-  get size() {
-    return this.entries.length;
-  }
-  /** The log as text to paste: `about` first (versions, service, layout). */
-  text(about) {
-    const lines = this.entries.map((e) => {
-      const at = `+${(e.at / 1e3).toFixed(3)}s`.padEnd(10);
-      const notes = e.notes.length ? ` [${e.notes.join(", ")}]` : "";
-      const reason = e.reason ? ` ${e.reason}` : "";
-      return `${at} ${e.method.padEnd(8)} ${e.path}${notes} -> ${e.status}${reason} (${e.ms} ms)`;
-    });
-    return [...about, "", ...lines].join("\n");
-  }
-};
-
-// development/cloud-sync/src/http.ts
-var pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
-var encodePath = (path) => path.split("/").map(encodeURIComponent).join("/");
-var REPEATABLE = /* @__PURE__ */ new Set([
-  "GET",
-  "HEAD",
-  "PUT",
-  "DELETE",
-  "PROPFIND",
-  "MKCOL"
-]);
-var ATTEMPTS = 4;
-var LONGEST_WAIT_S = 60;
-var NOTED = ["depth", "overwrite", "if-none-match", "if-match"];
-var Gate = class {
-  constructor(pace, sleep, clock) {
-    this.pace = pace;
-    this.sleep = sleep;
-    this.clock = clock;
-    __publicField(this, "active", 0);
-    __publicField(this, "waiting", []);
-    __publicField(this, "next", 0);
-  }
-  async enter() {
-    while (this.active >= this.pace.concurrent)
-      await new Promise((wake) => this.waiting.push(wake));
-    this.active++;
-    const now = this.clock();
-    const at = Math.max(now, this.next);
-    this.next = at + this.pace.gap;
-    if (at > now) await this.sleep(at - now);
-  }
-  leave() {
-    this.active--;
-    this.waiting.shift()?.();
-  }
-};
-var Requester = class {
-  constructor(config, credentials, fetch2, sleep = pause, options = {}) {
-    this.config = config;
-    this.credentials = credentials;
-    this.fetch = fetch2;
-    this.sleep = sleep;
-    /** The server's clock minus ours, from its last answer's Date. */
-    __publicField(this, "skew", 0);
-    /** Until when every request waits: the server asked to be left. */
-    __publicField(this, "quietUntil", 0);
-    /** Why requests stopped: still busy after the pace's tries. Nutstore's
-     *  block lasts minutes, so the run's other requests (a probe's cleanup,
-     *  the lock's release) fail at once rather than each wait it out again
-     *  and spend the account's quota. */
-    __publicField(this, "gaveUp");
-    __publicField(this, "cache", /* @__PURE__ */ new Map());
-    __publicField(this, "gate");
-    __publicField(this, "pace");
-    /** Told when the server asks to wait, in seconds: the status says so. */
-    __publicField(this, "onWait");
-    __publicField(this, "log");
-    /** The remote folder's path on the server, for the log's paths. */
-    __publicField(this, "root");
-    __publicField(this, "clock");
-    this.pace = { ...providers[config.provider].pace, ...options.pace };
-    this.log = options.log;
-    this.root = options.root ?? "";
-    this.clock = options.clock ?? Date.now;
-    this.gate = new Gate(this.pace, sleep, this.clock);
-  }
-  get s3() {
-    return providers[this.config.provider].transport === "s3";
-  }
-  async headers(method, url, body, extra) {
-    if (this.s3) {
-      const signed = await new AwsV4Signer({
-        url,
-        method,
-        body: body?.slice().buffer,
-        headers: {
-          ...extra,
-          "x-amz-content-sha256": await hash(body ?? new Uint8Array())
-        },
-        accessKeyId: this.credentials.account,
-        secretAccessKey: this.credentials.secret,
-        sessionToken: this.credentials.sessionToken || void 0,
-        service: "s3",
-        region: this.config.region,
-        cache: this.cache
-      }).sign();
-      return Object.fromEntries(signed.headers.entries());
-    }
-    const bytes = new TextEncoder().encode(
-      `${this.credentials.account}:${this.credentials.secret}`
-    );
-    return {
-      ...extra,
-      Authorization: `Basic ${btoa(Array.from(bytes, (b) => String.fromCharCode(b)).join(""))}`
-    };
-  }
-  /** One request, sent again while the server is busy (its pace's tries),
-   *  and after no clear answer if `repeat` (not a MOVE, nor the lock's
-   *  DELETE: done the first time, a second could take another device's
-   *  lock). Still busy after that: the sync stops ("serviceBusy"). */
-  async send(method, url, body, extra = {}, { repeat = REPEATABLE.has(method), unsure } = {}) {
-    let busyCount = 0;
-    if (this.gaveUp) throw this.gaveUp;
-    for (let attempt = 0; ; attempt++) {
-      const quiet = this.quietUntil - this.clock();
-      if (quiet > 0) await this.sleep(quiet);
-      const headers = await this.headers(method, url, body, extra);
-      await this.gate.enter();
-      const started = Date.now();
-      let response;
-      try {
-        response = await this.fetch(url, { method, body, headers });
-      } catch {
-        this.note(method, url, extra, "no answer", started);
-        if (!repeat || attempt + 1 >= ATTEMPTS)
-          throw new SyncError("networkError");
-        unsure?.();
-        await this.sleep(backoff(500, attempt));
-        continue;
-      } finally {
-        this.gate.leave();
-      }
-      await this.note(method, url, extra, response, started);
-      if (response.status >= 300 && response.status < 400 && url.startsWith("https:") && /^http:/i.test(response.headers["location"] ?? ""))
-        throw new SyncError("insecureRedirect");
-      const date = Date.parse(response.headers["date"] ?? "");
-      if (Number.isFinite(date)) this.skew = date - Date.now();
-      const busy = [429, 503].includes(response.status);
-      const gateway = [502, 504].includes(response.status);
-      if (busy) {
-        const asked = retryAfter(response.headers["retry-after"]);
-        if (++busyCount >= this.pace.busyTries)
-          throw this.gaveUp = new SyncError(
-            response.status === 429 ? "rateLimited" : "serviceBusy",
-            [response.status]
-          );
-        if (asked > LONGEST_WAIT_S)
-          throw this.gaveUp = new SyncError("rateLimited");
-        const wait = Math.max(
-          backoff(this.pace.busyWait, busyCount - 1),
-          asked * 1e3
-        );
-        this.quietUntil = Math.max(this.quietUntil, this.clock() + wait);
-        this.onWait?.(Math.ceil(wait / 1e3));
-        await this.sleep(wait);
-        continue;
-      }
-      if (!gateway || !repeat || attempt + 1 >= ATTEMPTS) return response;
-      unsure?.();
-      await this.sleep(backoff(500, attempt));
-    }
-  }
-  /** The request in the log, when it is on: never a credential or a name. */
-  async note(method, url, extra, response, started) {
-    const log = this.log;
-    if (!log?.on) return;
-    const notes = Object.entries(extra).filter(([k]) => NOTED.includes(k.toLowerCase())).map(([k, v]) => `${k}: ${v}`);
-    if (extra.Destination) notes.push(`to ${this.pathOf(extra.Destination)}`);
-    let reason;
-    if (response !== "no answer" && response.status >= 400)
-      reason = reasonOf(await response.text().catch(() => ""));
-    log.add(
-      {
-        method,
-        path: this.pathOf(url),
-        notes,
-        status: response === "no answer" ? response : response.status,
-        ms: Date.now() - started,
-        reason
-      },
-      started
-    );
-  }
-  /** A request's path as the log shows it: under the remote folder, by
-   *  shape; above it (a parent folder made), by depth only. */
-  pathOf(url) {
-    let parsed;
-    try {
-      parsed = new URL(url);
-    } catch {
-      return "<invalid>";
-    }
-    const query = parsed.search ? "?list" : "";
-    const path = parsed.pathname;
-    if (path === this.root || path === `${this.root}/`)
-      return `<folder>/${query}`;
-    if (this.root && path.startsWith(`${this.root}/`))
-      return maskPath(path.slice(this.root.length + 1)) + query;
-    const depth = path.split("/").filter(Boolean).length;
-    return `<server>/${"<name>/".repeat(Math.max(0, depth - 1))}`;
-  }
-};
-function backoff(first, attempt) {
-  return first * 2 ** attempt * (0.8 + Math.random() * 0.4);
-}
-function retryAfter(value) {
-  if (!value) return 0;
-  const seconds = Number(value);
-  if (Number.isFinite(seconds)) return Math.max(0, seconds);
-  const at = Date.parse(value);
-  return Number.isFinite(at) ? Math.max(0, (at - Date.now()) / 1e3) : 0;
-}
-function require2(response) {
-  if (response.status >= 200 && response.status < 300) return;
-  if ([401, 403].includes(response.status))
-    throw new SyncError("permissionError", [response.status]);
-  if (response.status === 429) throw new SyncError("rateLimited");
-  if (response.status === 503) throw new SyncError("serviceBusy", [503]);
-  if (response.status === 507) throw new SyncError("quotaError");
-  throw new SyncError("httpError", [response.status]);
-}
-
-// development/cloud-sync/src/transport.ts
-function tagOf(etag, size, modified) {
-  const e = etag?.trim().replace(/^W\//, "").replace(/^"|"$/g, "");
-  if (e) return e;
-  return modified ? `${size}@${Date.parse(modified) || modified}` : "";
-}
-var RemoteStore = class {
-  constructor(config, credentials, fetch2, sleep = pause, options = {}) {
-    this.config = config;
-    __publicField(this, "dirs", /* @__PURE__ */ new Map());
-    __publicField(this, "http");
-    __publicField(this, "dav");
-    this.dav = providers[config.provider].transport === "dav";
-    if (!credentials.account || !credentials.secret || this.dav && credentials.account.includes(":"))
-      throw new SyncError("credentialsRequired");
-    this.http = new Requester(config, credentials, fetch2, sleep, {
-      ...options,
-      root: new URL(this.folderUrl()).pathname.replace(/\/$/, "")
-    });
-  }
-  set onWait(listener) {
-    this.http.onWait = listener;
-  }
-  now() {
-    return Date.now() + this.http.skew;
-  }
-  /** The remote folder's address, ending in "/". */
-  folderUrl() {
-    const c = this.config;
-    const url = new URL(c.endpoint);
-    const s3 = !this.dav;
-    if (s3 && !c.pathStyle) url.hostname = `${c.bucket}.${url.hostname}`;
-    url.pathname = url.pathname.replace(/\/$/, "") + "/" + encodePath(s3 && c.pathStyle ? `${c.bucket}/${c.prefix}` : c.prefix) + "/";
-    return url.toString();
-  }
-  target(key) {
-    if (!relativePath(key)) throw new SyncError("invalidPath");
-    return this.folderUrl() + encodePath(key);
-  }
-  request(method, url, body, extra = {}, options = {}) {
-    return this.http.send(method, url, body, extra, options);
-  }
-  /** The folders `key` goes in, made from the deepest up: those there
-   *  already cost one refused MKCOL at most. */
-  async parents(key) {
-    if (!this.dav) return;
-    const parts = `${this.config.prefix}/${key}`.split("/").slice(0, -1);
-    const paths = parts.map(
-      (_, i) => parts.slice(0, i + 1).map(encodeURIComponent).join("/") + "/"
-    );
-    await this.ensure(paths, paths.length - 1);
-  }
-  ensure(paths, i) {
-    const path = paths[i];
-    let made = this.dirs.get(path);
-    if (!made) {
-      const refused2 = () => new SyncError("folderNotCreated", [
-        decodeURIComponent(path.slice(0, -1))
-      ]);
-      made = (async () => {
-        if (await this.folder(path)) return;
-        if (i === 0) throw refused2();
-        await this.ensure(paths, i - 1);
-        if (!await this.folder(path)) throw refused2();
-      })();
-      this.dirs.set(path, made);
-      made.catch(() => this.dirs.delete(path));
-    }
-    return made;
-  }
-  /** MKCOL: whether the folder is there now. "Already there" is 405;
-   *  Nutstore says 409, as for a missing parent, so a 409 is looked at. */
-  async folder(path) {
-    const url = `${this.config.endpoint}/${path}`;
-    const res = await this.request("MKCOL", url);
-    if (res.status >= 200 && res.status < 300 || res.status === 405)
-      return true;
-    if ([401, 403, 429, 507].includes(res.status)) require2(res);
-    return this.isFolder(url);
-  }
-  async isFolder(url) {
-    const res = await this.request("PROPFIND", url, void 0, { Depth: "0" });
-    return res.status === 207 || res.status === 200;
-  }
-  async get(key) {
-    return (await this.read(key))?.bytes ?? null;
-  }
-  /** A file's content, and its tag as the answer gives it. */
-  async read(key) {
-    const res = await this.request("GET", this.target(key));
-    if (res.status === 404) return null;
-    require2(res);
-    const bytes = await res.bytes();
-    return {
-      bytes,
-      tag: tagOf(
-        res.headers["etag"],
-        bytes.length,
-        res.headers["last-modified"]
-      )
-    };
-  }
-  async has(key) {
-    const res = await this.request("HEAD", this.target(key));
-    if (res.status === 404) return false;
-    require2(res);
-    return true;
-  }
-  async put(key, bytes) {
-    await this.putTagged(key, bytes);
-  }
-  /** A PUT, its folders made when it says one is missing; the new tag
-   *  when the answer names it. */
-  async putTagged(key, bytes) {
-    const url = this.target(key);
-    let res = await this.request("PUT", url, bytes);
-    if (this.dav && [404, 409].includes(res.status)) {
-      await this.parents(key);
-      res = await this.request("PUT", url, bytes);
-    }
-    require2(res);
-    const etag = res.headers["etag"];
-    return etag ? tagOf(etag, bytes.length, void 0) : "";
-  }
-  async create(key, bytes) {
-    if (!this.dav) {
-      let resent = false;
-      const res = await this.request(
-        "PUT",
-        this.target(key),
-        bytes,
-        { "If-None-Match": "*" },
-        { unsure: () => resent = true }
-      );
-      if (res.status === 412) {
-        if (!resent) return false;
-        const there = await this.get(key);
-        return !!there && await hash(there) === await hash(bytes);
-      }
-      require2(res);
-      return true;
-    }
-    const temporary = `${key}.tmp-${crypto.randomUUID()}`;
-    await this.put(temporary, bytes);
-    let moved = false;
-    try {
-      const res = await this.request(
-        "MOVE",
-        this.target(temporary),
-        void 0,
-        { Destination: this.target(key), Overwrite: "F" }
-      );
-      moved = res.status >= 200 && res.status < 300;
-      if (res.status === 412 || res.status === 409 && await this.has(key))
-        return false;
-      require2(res);
-      return true;
-    } finally {
-      if (!moved) await this.remove(temporary).catch(() => {
-      });
-    }
-  }
-  async remove(key) {
-    const res = await this.request(
-      "DELETE",
-      this.target(key),
-      void 0,
-      {},
-      // Done the first time, a second could take another device's lock.
-      { repeat: key !== LOCK && key !== PLAIN_LOCK }
-    );
-    if (res.status !== 404) require2(res);
-  }
-};
-async function testConnection(store, dir = "v1/probes") {
-  const key = `${dir}/${crypto.randomUUID()}`;
-  const original = crypto.getRandomValues(new Uint8Array(32));
-  let created = false;
-  try {
-    created = await refused(
-      "permissionWrite",
-      () => store.create(key, original)
-    );
-    if (!created) throw new SyncError("unsafeServer");
-    if (await store.create(key, new Uint8Array([9])))
-      throw new SyncError("unsafeServer");
-    const read2 = await refused("permissionRead", () => store.get(key));
-    if (!read2 || await hash(read2) !== await hash(original))
-      throw new SyncError("unsafeServer");
-  } finally {
-    if (created) await refused("permissionDelete", () => store.remove(key));
-  }
-}
-async function refused(code, run) {
-  try {
-    return await run();
-  } catch (error) {
-    if (error instanceof SyncError && error.code === "permissionError" && error.args[0] === 403)
-      throw new SyncError(code);
-    throw error;
-  }
-}
-
-// development/cloud-sync/src/plain-store.ts
-async function refusePlainFolder(raw) {
-  if (await raw.has(PLAIN_STATE)) throw new SyncError("remoteHoldsPlain");
-}
-async function openPlainStore(raw) {
-  const head = await raw.get(HEAD);
-  if (!head) await refusePlainFolder(raw);
-  let format;
-  try {
-    format = head && JSON.parse(new TextDecoder().decode(head))?.format;
-  } catch {
-    format = void 0;
-  }
-  if (format === ENCRYPTION_FORMAT || await raw.has(ENCRYPTED_HEAD))
-    throw new SyncError("remoteEncrypted");
-  return raw;
-}
-
-// development/cloud-sync/src/encrypted-store.ts
-var ENCRYPTED_HEAD = "v2/head.bin";
-var EncryptedStore = class {
-  constructor(raw, cipher, fingerprint) {
-    this.raw = raw;
-    this.cipher = cipher;
-    this.fingerprint = fingerprint;
-  }
-  now() {
-    return this.raw.now?.() ?? Date.now();
-  }
-  async verifyDescriptor() {
-    const descriptor = await this.raw.get(HEAD);
-    if (!descriptor) throw new SyncError("encryptionMetadataMissing");
-    if (await hash(encode(parseEncryptionMetadata(descriptor))) !== this.fingerprint)
-      throw new SyncError("encryptionChanged");
-  }
-  async physical(key) {
-    if (key === LOCK) return LOCK;
-    if (key === HEAD) return ENCRYPTED_HEAD;
-    if (key === HISTORY) return "v2/history.bin";
-    if (/^v1\/blocks\/[a-f0-9]{2}\/[a-f0-9]{64}$/.test(key)) {
-      const id = await this.cipher.name(key);
-      return `v2/blocks/${id.slice(0, 2)}/${id}`;
-    }
-    const snapshot = /^v1\/snapshots\/([0-9a-f-]{36})\.json$/.exec(key);
-    if (snapshot) return `v2/snapshots/${snapshot[1]}.bin`;
-    const probe = /^v1\/probes\/([0-9a-f-]{36})$/.exec(key);
-    if (probe) return `v2/probes/${probe[1]}.bin`;
-    const pending = /^v1\/pending\/([0-9a-f-]{36})\.json$/.exec(key);
-    if (pending) return `v2/pending/${pending[1]}.bin`;
-    throw new SyncError("invalidPath");
-  }
-  async get(key) {
-    if (key === HEAD) await this.verifyDescriptor();
-    const raw = await this.raw.get(await this.physical(key));
-    return raw && key !== LOCK ? this.cipher.open(key, raw) : raw;
-  }
-  async has(key) {
-    return this.raw.has(await this.physical(key));
-  }
-  async put(key, value) {
-    if (key === LOCK) throw new SyncError("invalidPath");
-    if (key === HEAD) await this.verifyDescriptor();
-    await this.raw.put(
-      await this.physical(key),
-      await this.cipher.seal(key, value)
-    );
-  }
-  async create(key, value) {
-    return this.raw.create(
-      await this.physical(key),
-      key === LOCK ? value : await this.cipher.seal(key, value)
-    );
-  }
-  async remove(key) {
-    await this.raw.remove(await this.physical(key));
-  }
-};
-async function openEncryptedStore(raw, password, options = {}) {
-  validatePassword(password);
-  checkAbort(options.signal);
-  const existing = await raw.get(HEAD);
-  if (existing) {
-    const unlocked = await unlockEncryption(existing, password, options.pin);
-    checkAbort(options.signal);
-    return new EncryptedStore(raw, unlocked.cipher, unlocked.fingerprint);
-  }
-  if (options.pin || await raw.has(ENCRYPTED_HEAD))
-    throw new SyncError("encryptionMetadataMissing");
-  await refusePlainFolder(raw);
-  await testConnection(raw);
-  checkAbort(options.signal);
-  const owner = encode({
-    id: crypto.randomUUID(),
-    startedAt: (/* @__PURE__ */ new Date()).toISOString()
-  });
-  if (!await raw.create(LOCK, owner)) throw new SyncError("locked");
-  const ownLock = async () => {
-    const current = await raw.get(LOCK);
-    if (!current || current.length !== owner.length || owner.some((b, i) => b !== current[i]))
-      throw new SyncError("lockLost");
-  };
-  let completed = false;
-  try {
-    await ownLock();
-    checkAbort(options.signal);
-    const appeared = await raw.get(HEAD);
-    const unlocked = appeared ? await unlockEncryption(appeared, password, options.pin) : await newEncryption(password);
-    checkAbort(options.signal);
-    await ownLock();
-    if (!appeared) {
-      if (!await raw.create(HEAD, encode(unlocked.metadata)))
-        throw new SyncError("lockLost");
-      const written = await raw.get(HEAD);
-      if (!written) throw new SyncError("encryptionMetadataMissing");
-      await unlockEncryption(written, password, unlocked.fingerprint);
-    }
-    completed = true;
-    return new EncryptedStore(raw, unlocked.cipher, unlocked.fingerprint);
-  } finally {
-    try {
-      await ownLock();
-      await raw.remove(LOCK);
-    } catch {
-      if (completed) throw new SyncError("unlockFailed");
-    }
-  }
-}
-
 // development/cloud-sync/src/planner.ts
 function plan(local, remote, base) {
   return [
@@ -2234,6 +1210,173 @@ var Lifecycle = class {
   }
 };
 
+// development/cloud-sync/src/encryption.ts
+var ENCRYPTION_FORMAT = "textus-cloud-sync-e2ee/1";
+var KDF_ITERATIONS = 6e5;
+var MAGIC = new Uint8Array([84, 67, 83, 50]);
+var CHECK = new TextEncoder().encode("Textus encrypted workspace key check");
+var encoder = new TextEncoder();
+var hex = (bytes) => Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("");
+var unhex = (value) => Uint8Array.from(value.match(/../g) ?? [], (part) => parseInt(part, 16));
+var header = (m) => ({
+  format: m.format,
+  repositoryId: m.repositoryId,
+  kdf: m.kdf,
+  iterations: m.iterations,
+  salt: m.salt
+});
+function validatePassword(password) {
+  if (password.length < 12 || password.length > 1024 || !password.trim())
+    throw new SyncError("syncPasswordRequired");
+}
+function parseEncryptionMetadata(raw) {
+  try {
+    if (raw.length > 8192) throw new Error();
+    const m = JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(raw));
+    if (m?.format === "textus-cloud-sync/1")
+      throw new SyncError("legacyRemote");
+    if (m?.format !== ENCRYPTION_FORMAT || typeof m.repositoryId !== "string" || !/^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(m.repositoryId) || m.kdf !== "PBKDF2-SHA256" || m.iterations !== KDF_ITERATIONS || typeof m.salt !== "string" || !/^[0-9a-f]{64}$/.test(m.salt) || typeof m.verifier !== "string" || !new RegExp(`^[0-9a-f]{${(CHECK.length + 32) * 2}}$`).test(m.verifier))
+      throw new Error();
+    return { ...header(m), verifier: m.verifier };
+  } catch (error) {
+    if (error instanceof SyncError) throw error;
+    throw new SyncError("invalidEncryptionMetadata");
+  }
+}
+var Cipher = class _Cipher {
+  constructor(encryptionKey, nameKey, context) {
+    this.encryptionKey = encryptionKey;
+    this.nameKey = nameKey;
+    this.context = context;
+  }
+  static async derive(password, metadata) {
+    validatePassword(password);
+    const passwordBytes = encoder.encode(password);
+    const material = await crypto.subtle.importKey(
+      "raw",
+      passwordBytes,
+      "PBKDF2",
+      false,
+      ["deriveBits"]
+    );
+    passwordBytes.fill(0);
+    const master = await crypto.subtle.deriveBits(
+      {
+        name: "PBKDF2",
+        hash: "SHA-256",
+        salt: unhex(metadata.salt),
+        iterations: KDF_ITERATIONS
+      },
+      material,
+      256
+    );
+    const root = await crypto.subtle.importKey("raw", master, "HKDF", false, [
+      "deriveKey"
+    ]);
+    new Uint8Array(master).fill(0);
+    const derive = (purpose) => ({
+      name: "HKDF",
+      hash: "SHA-256",
+      salt: encoder.encode(metadata.repositoryId),
+      info: encoder.encode(`${ENCRYPTION_FORMAT}/${purpose}`)
+    });
+    const encryptionKey = await crypto.subtle.deriveKey(
+      derive("content"),
+      root,
+      { name: "AES-GCM", length: 256 },
+      false,
+      ["encrypt", "decrypt"]
+    );
+    const nameKey = await crypto.subtle.deriveKey(
+      derive("names"),
+      root,
+      { name: "HMAC", hash: "SHA-256", length: 256 },
+      false,
+      ["sign"]
+    );
+    return new _Cipher(encryptionKey, nameKey, JSON.stringify(header(metadata)));
+  }
+  async seal(key, plain) {
+    if (plain.length > MAX_MANIFEST_SIZE) throw new SyncError("tooManyFiles");
+    const iv = crypto.getRandomValues(new Uint8Array(12));
+    const body = new Uint8Array(
+      await crypto.subtle.encrypt(
+        {
+          name: "AES-GCM",
+          iv,
+          tagLength: 128,
+          additionalData: encoder.encode(`${this.context}
+${key}`)
+        },
+        this.encryptionKey,
+        plain.slice().buffer
+      )
+    );
+    const result = new Uint8Array(16 + body.length);
+    result.set(MAGIC);
+    result.set(iv, 4);
+    result.set(body, 16);
+    return result;
+  }
+  async open(key, encrypted) {
+    try {
+      if (encrypted.length < 32 || encrypted.length > MAX_MANIFEST_SIZE + 32 || MAGIC.some((byte, i) => byte !== encrypted[i]))
+        throw new Error();
+      return new Uint8Array(
+        await crypto.subtle.decrypt(
+          {
+            name: "AES-GCM",
+            iv: encrypted.slice(4, 16),
+            tagLength: 128,
+            additionalData: encoder.encode(`${this.context}
+${key}`)
+          },
+          this.encryptionKey,
+          encrypted.slice(16).buffer
+        )
+      );
+    } catch {
+      throw new SyncError("encryptedDataInvalid");
+    }
+  }
+  async name(key) {
+    return hex(
+      new Uint8Array(
+        await crypto.subtle.sign("HMAC", this.nameKey, encoder.encode(key))
+      )
+    );
+  }
+};
+async function newEncryption(password) {
+  const h = {
+    format: ENCRYPTION_FORMAT,
+    repositoryId: crypto.randomUUID(),
+    kdf: "PBKDF2-SHA256",
+    iterations: KDF_ITERATIONS,
+    salt: hex(crypto.getRandomValues(new Uint8Array(32)))
+  };
+  const cipher = await Cipher.derive(password, h);
+  const metadata = {
+    ...h,
+    verifier: hex(await cipher.seal("key-check", CHECK))
+  };
+  return { cipher, metadata, fingerprint: await hash(encode(metadata)) };
+}
+async function unlockEncryption(raw, password, pin) {
+  const metadata = parseEncryptionMetadata(raw);
+  const fingerprint = await hash(encode(metadata));
+  if (pin && pin !== fingerprint) throw new SyncError("encryptionChanged");
+  const cipher = await Cipher.derive(password, metadata);
+  try {
+    const check = await cipher.open("key-check", unhex(metadata.verifier));
+    if (check.length !== CHECK.length || CHECK.some((b, i) => b !== check[i]))
+      throw new Error();
+  } catch {
+    throw new SyncError("invalidSyncPassword");
+  }
+  return { cipher, metadata, fingerprint };
+}
+
 // development/cloud-sync/src/settings.ts
 var OPTIONS = [
   "automatic",
@@ -2395,6 +1538,637 @@ var Settings = class {
   }
 };
 
+// node_modules/aws4fetch/dist/aws4fetch.esm.mjs
+/**
+ * @license MIT <https://opensource.org/licenses/MIT>
+ * @copyright Michael Hart 2024
+ */
+var encoder2 = new TextEncoder();
+var HOST_SERVICES = {
+  appstream2: "appstream",
+  cloudhsmv2: "cloudhsm",
+  email: "ses",
+  marketplace: "aws-marketplace",
+  mobile: "AWSMobileHubService",
+  pinpoint: "mobiletargeting",
+  queue: "sqs",
+  "git-codecommit": "codecommit",
+  "mturk-requester-sandbox": "mturk-requester",
+  "personalize-runtime": "personalize"
+};
+var UNSIGNABLE_HEADERS = /* @__PURE__ */ new Set([
+  "authorization",
+  "content-type",
+  "content-length",
+  "user-agent",
+  "presigned-expires",
+  "expect",
+  "x-amzn-trace-id",
+  "range",
+  "connection"
+]);
+var AwsV4Signer = class {
+  constructor({ method, url, headers, body, accessKeyId, secretAccessKey, sessionToken, service, region, cache, datetime, signQuery, appendSessionToken, allHeaders, singleEncode }) {
+    if (url == null) throw new TypeError("url is a required option");
+    if (accessKeyId == null) throw new TypeError("accessKeyId is a required option");
+    if (secretAccessKey == null) throw new TypeError("secretAccessKey is a required option");
+    this.method = method || (body ? "POST" : "GET");
+    this.url = new URL(url);
+    this.headers = new Headers(headers || {});
+    this.body = body;
+    this.accessKeyId = accessKeyId;
+    this.secretAccessKey = secretAccessKey;
+    this.sessionToken = sessionToken;
+    let guessedService, guessedRegion;
+    if (!service || !region) {
+      [guessedService, guessedRegion] = guessServiceRegion(this.url, this.headers);
+    }
+    this.service = service || guessedService || "";
+    this.region = region || guessedRegion || "us-east-1";
+    this.cache = cache || /* @__PURE__ */ new Map();
+    this.datetime = datetime || (/* @__PURE__ */ new Date()).toISOString().replace(/[:-]|\.\d{3}/g, "");
+    this.signQuery = signQuery;
+    this.appendSessionToken = appendSessionToken || this.service === "iotdevicegateway";
+    this.headers.delete("Host");
+    if (this.service === "s3" && !this.signQuery && !this.headers.has("X-Amz-Content-Sha256")) {
+      this.headers.set("X-Amz-Content-Sha256", "UNSIGNED-PAYLOAD");
+    }
+    const params = this.signQuery ? this.url.searchParams : this.headers;
+    params.set("X-Amz-Date", this.datetime);
+    if (this.sessionToken && !this.appendSessionToken) {
+      params.set("X-Amz-Security-Token", this.sessionToken);
+    }
+    this.signableHeaders = ["host", ...this.headers.keys()].filter((header2) => allHeaders || !UNSIGNABLE_HEADERS.has(header2)).sort();
+    this.signedHeaders = this.signableHeaders.join(";");
+    this.canonicalHeaders = this.signableHeaders.map((header2) => header2 + ":" + (header2 === "host" ? this.url.host : (this.headers.get(header2) || "").replace(/\s+/g, " "))).join("\n");
+    this.credentialString = [this.datetime.slice(0, 8), this.region, this.service, "aws4_request"].join("/");
+    if (this.signQuery) {
+      if (this.service === "s3" && !params.has("X-Amz-Expires")) {
+        params.set("X-Amz-Expires", "86400");
+      }
+      params.set("X-Amz-Algorithm", "AWS4-HMAC-SHA256");
+      params.set("X-Amz-Credential", this.accessKeyId + "/" + this.credentialString);
+      params.set("X-Amz-SignedHeaders", this.signedHeaders);
+    }
+    if (this.service === "s3") {
+      try {
+        this.encodedPath = decodeURIComponent(this.url.pathname.replace(/\+/g, " "));
+      } catch (e) {
+        this.encodedPath = this.url.pathname;
+      }
+    } else {
+      this.encodedPath = this.url.pathname.replace(/\/+/g, "/");
+    }
+    if (!singleEncode) {
+      this.encodedPath = encodeURIComponent(this.encodedPath).replace(/%2F/g, "/");
+    }
+    this.encodedPath = encodeRfc3986(this.encodedPath);
+    const seenKeys = /* @__PURE__ */ new Set();
+    this.encodedSearch = [...this.url.searchParams].filter(([k]) => {
+      if (!k) return false;
+      if (this.service === "s3") {
+        if (seenKeys.has(k)) return false;
+        seenKeys.add(k);
+      }
+      return true;
+    }).map((pair) => pair.map((p) => encodeRfc3986(encodeURIComponent(p)))).sort(([k1, v1], [k2, v2]) => k1 < k2 ? -1 : k1 > k2 ? 1 : v1 < v2 ? -1 : v1 > v2 ? 1 : 0).map((pair) => pair.join("=")).join("&");
+  }
+  async sign() {
+    if (this.signQuery) {
+      this.url.searchParams.set("X-Amz-Signature", await this.signature());
+      if (this.sessionToken && this.appendSessionToken) {
+        this.url.searchParams.set("X-Amz-Security-Token", this.sessionToken);
+      }
+    } else {
+      this.headers.set("Authorization", await this.authHeader());
+    }
+    return {
+      method: this.method,
+      url: this.url,
+      headers: this.headers,
+      body: this.body
+    };
+  }
+  async authHeader() {
+    return [
+      "AWS4-HMAC-SHA256 Credential=" + this.accessKeyId + "/" + this.credentialString,
+      "SignedHeaders=" + this.signedHeaders,
+      "Signature=" + await this.signature()
+    ].join(", ");
+  }
+  async signature() {
+    const date = this.datetime.slice(0, 8);
+    const cacheKey = [this.secretAccessKey, date, this.region, this.service].join();
+    let kCredentials = this.cache.get(cacheKey);
+    if (!kCredentials) {
+      const kDate = await hmac("AWS4" + this.secretAccessKey, date);
+      const kRegion = await hmac(kDate, this.region);
+      const kService = await hmac(kRegion, this.service);
+      kCredentials = await hmac(kService, "aws4_request");
+      this.cache.set(cacheKey, kCredentials);
+    }
+    return buf2hex(await hmac(kCredentials, await this.stringToSign()));
+  }
+  async stringToSign() {
+    return [
+      "AWS4-HMAC-SHA256",
+      this.datetime,
+      this.credentialString,
+      buf2hex(await hash2(await this.canonicalString()))
+    ].join("\n");
+  }
+  async canonicalString() {
+    return [
+      this.method.toUpperCase(),
+      this.encodedPath,
+      this.encodedSearch,
+      this.canonicalHeaders + "\n",
+      this.signedHeaders,
+      await this.hexBodyHash()
+    ].join("\n");
+  }
+  async hexBodyHash() {
+    let hashHeader = this.headers.get("X-Amz-Content-Sha256") || (this.service === "s3" && this.signQuery ? "UNSIGNED-PAYLOAD" : null);
+    if (hashHeader == null) {
+      if (this.body && typeof this.body !== "string" && !("byteLength" in this.body)) {
+        throw new Error("body must be a string, ArrayBuffer or ArrayBufferView, unless you include the X-Amz-Content-Sha256 header");
+      }
+      hashHeader = buf2hex(await hash2(this.body || ""));
+    }
+    return hashHeader;
+  }
+};
+async function hmac(key, string) {
+  const cryptoKey = await crypto.subtle.importKey(
+    "raw",
+    typeof key === "string" ? encoder2.encode(key) : key,
+    { name: "HMAC", hash: { name: "SHA-256" } },
+    false,
+    ["sign"]
+  );
+  return crypto.subtle.sign("HMAC", cryptoKey, encoder2.encode(string));
+}
+async function hash2(content) {
+  return crypto.subtle.digest("SHA-256", typeof content === "string" ? encoder2.encode(content) : content);
+}
+var HEX_CHARS = ["0", "1", "2", "3", "4", "5", "6", "7", "8", "9", "a", "b", "c", "d", "e", "f"];
+function buf2hex(arrayBuffer) {
+  const buffer = new Uint8Array(arrayBuffer);
+  let out = "";
+  for (let idx = 0; idx < buffer.length; idx++) {
+    const n = buffer[idx];
+    out += HEX_CHARS[n >>> 4 & 15];
+    out += HEX_CHARS[n & 15];
+  }
+  return out;
+}
+function encodeRfc3986(urlEncodedStr) {
+  return urlEncodedStr.replace(/[!'()*]/g, (c) => "%" + c.charCodeAt(0).toString(16).toUpperCase());
+}
+function guessServiceRegion(url, headers) {
+  const { hostname, pathname } = url;
+  if (hostname.endsWith(".on.aws")) {
+    const match2 = hostname.match(/^[^.]{1,63}\.lambda-url\.([^.]{1,63})\.on\.aws$/);
+    return match2 != null ? ["lambda", match2[1] || ""] : ["", ""];
+  }
+  if (hostname.endsWith(".r2.cloudflarestorage.com")) {
+    return ["s3", "auto"];
+  }
+  if (hostname.endsWith(".backblazeb2.com")) {
+    const match2 = hostname.match(/^(?:[^.]{1,63}\.)?s3\.([^.]{1,63})\.backblazeb2\.com$/);
+    return match2 != null ? ["s3", match2[1] || ""] : ["", ""];
+  }
+  const match = hostname.replace("dualstack.", "").match(/([^.]{1,63})\.(?:([^.]{0,63})\.)?amazonaws\.com(?:\.cn)?$/);
+  let service = match && match[1] || "";
+  let region = match && match[2];
+  if (region === "us-gov") {
+    region = "us-gov-west-1";
+  } else if (region === "s3" || region === "s3-accelerate") {
+    region = "us-east-1";
+    service = "s3";
+  } else if (service === "iot") {
+    if (hostname.startsWith("iot.")) {
+      service = "execute-api";
+    } else if (hostname.startsWith("data.jobs.iot.")) {
+      service = "iot-jobs-data";
+    } else {
+      service = pathname === "/mqtt" ? "iotdevicegateway" : "iotdata";
+    }
+  } else if (service === "autoscaling") {
+    const targetPrefix = (headers.get("X-Amz-Target") || "").split(".")[0];
+    if (targetPrefix === "AnyScaleFrontendService") {
+      service = "application-autoscaling";
+    } else if (targetPrefix === "AnyScaleScalingPlannerFrontendService") {
+      service = "autoscaling-plans";
+    }
+  } else if (region == null && service.startsWith("s3-")) {
+    region = service.slice(3).replace(/^fips-|^external-1/, "");
+    service = "s3";
+  } else if (service.endsWith("-fips")) {
+    service = service.slice(0, -5);
+  } else if (region && /-\d$/.test(service) && !/-\d$/.test(region)) {
+    [service, region] = [region, service];
+  }
+  return [HOST_SERVICES[service] || service, region || ""];
+}
+
+// development/cloud-sync/src/request-log.ts
+var KEPT = 400;
+var OWN = /* @__PURE__ */ new Set([
+  "v1",
+  "v2",
+  "blocks",
+  "snapshots",
+  "probes",
+  "pending",
+  "tmp",
+  "head.json",
+  "head.bin",
+  "lock.json",
+  "history.json",
+  "history.bin",
+  ".textus-sync",
+  "state.json"
+]);
+var UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/;
+function maskPart(part, previous) {
+  if (OWN.has(part)) return part;
+  const temporary = /^(.*)\.tmp-[0-9a-f-]{36}$/.exec(part);
+  if (temporary) return `${maskPart(temporary[1], previous)}.tmp-<uuid>`;
+  const uuid = UUID.exec(part);
+  if (uuid) return `<uuid>${part.slice(36)}`;
+  if (/^[0-9a-f]{64}$/.test(part)) return "<hash>";
+  if (previous === "blocks" && /^[0-9a-f]{2}$/.test(part)) return "<xx>";
+  const ext = /\.([A-Za-z0-9]{1,8})$/.exec(part)?.[1];
+  return ext ? `<name>.${ext.toLowerCase()}` : "<name>";
+}
+function maskPath(relative) {
+  if (!relative) return "<folder>/";
+  const parts = relative.split("/");
+  const out = parts.map(
+    (p, i) => p === "" ? "" : maskPart(safeDecode(p), safeDecode(parts[i - 1] ?? ""))
+  );
+  return `<folder>/${out.join("/")}`;
+}
+function safeDecode(part) {
+  try {
+    return decodeURIComponent(part);
+  } catch {
+    return part;
+  }
+}
+function reasonOf(body) {
+  const match = /<(?:[\w-]+:)?exception>\s*([A-Za-z][\w.]{0,60})\s*</.exec(body) ?? /<Code>\s*([A-Za-z][\w.]{0,60})\s*<\/Code>/.exec(body);
+  return match?.[1];
+}
+var RequestLog = class {
+  constructor() {
+    __publicField(this, "entries", []);
+    __publicField(this, "started", Date.now());
+    /** Recorded only while on: the person turns it on to report a problem. */
+    __publicField(this, "on", false);
+  }
+  add(entry2, startedAt) {
+    if (!this.on) return;
+    this.entries.push({ ...entry2, at: startedAt - this.started });
+    if (this.entries.length > KEPT) this.entries.splice(0, KEPT / 4);
+  }
+  clear() {
+    this.entries = [];
+    this.started = Date.now();
+  }
+  get size() {
+    return this.entries.length;
+  }
+  /** The log as text to paste: `about` first (versions, service, layout). */
+  text(about) {
+    const lines = this.entries.map((e) => {
+      const at = `+${(e.at / 1e3).toFixed(3)}s`.padEnd(10);
+      const notes = e.notes.length ? ` [${e.notes.join(", ")}]` : "";
+      const reason = e.reason ? ` ${e.reason}` : "";
+      return `${at} ${e.method.padEnd(8)} ${e.path}${notes} -> ${e.status}${reason} (${e.ms} ms)`;
+    });
+    return [...about, "", ...lines].join("\n");
+  }
+};
+
+// development/cloud-sync/src/budget.ts
+var WINDOW_MS = 30 * 6e4;
+var SAVE_EVERY = 10;
+var Budget = class {
+  constructor(quota, store, clock = Date.now) {
+    this.quota = quota;
+    this.store = store;
+    this.clock = clock;
+    __publicField(this, "times", []);
+    __publicField(this, "blockedUntil", 0);
+    __publicField(this, "paused");
+    __publicField(this, "unsaved", 0);
+    __publicField(this, "saving", Promise.resolve());
+  }
+  async load() {
+    const d = await this.store?.load().catch(() => null);
+    if (!d || typeof d !== "object") return this;
+    if (Array.isArray(d.times))
+      this.times = d.times.filter((t) => Number.isFinite(t)).sort((a, b) => a - b).slice(-this.quota.limit);
+    if (Number.isFinite(d.blockedUntil)) this.blockedUntil = d.blockedUntil;
+    if (Array.isArray(d.paused) && d.paused.length === 2 && d.paused.every(Number.isFinite))
+      this.paused = [d.paused[0], d.paused[1]];
+    return this;
+  }
+  /** Requests in the window now. */
+  used() {
+    const since = this.clock() - WINDOW_MS;
+    while (this.times.length && this.times[0] <= since) this.times.shift();
+    return this.times.length;
+  }
+  get isBlocked() {
+    return this.clock() < this.blockedUntil;
+  }
+  /** No transfer should start now. */
+  low() {
+    return this.isBlocked || this.used() >= this.quota.stopAt;
+  }
+  /** Before each request: counted, or refused when the budget is spent. */
+  take() {
+    if (this.isBlocked)
+      throw new SyncError("serviceBlocked", [this.resumeAt()]);
+    if (this.used() >= this.quota.limit)
+      throw new SyncError("requestBudget", [this.resumeAt()]);
+    this.times.push(this.clock());
+    if (++this.unsaved >= SAVE_EVERY) void this.save();
+  }
+  /** The service blocked the account anyway: nothing goes till the window
+   *  has passed. */
+  blocked() {
+    this.blockedUntil = this.clock() + WINDOW_MS;
+    void this.save();
+  }
+  /** When a sync may go on: the block's end, else once the window holds
+   *  fewer than `resumeBelow` requests. */
+  resumeAt() {
+    const now = this.clock();
+    if (now < this.blockedUntil) return this.blockedUntil;
+    const n = this.used();
+    const keep = this.quota.resumeBelow;
+    return n < keep ? now : this.times[n - keep] + WINDOW_MS + 1e3;
+  }
+  /** Until when a new sync waits: a pause or block not over yet, or a
+   *  budget spent; 0 to go now. */
+  waitUntil() {
+    if (!this.isBlocked && !this.paused && this.used() < this.quota.stopAt)
+      return 0;
+    const at = this.resumeAt();
+    return at > this.clock() ? at : 0;
+  }
+  save() {
+    if (!this.store) return Promise.resolve();
+    this.unsaved = 0;
+    const data = { times: [...this.times] };
+    if (this.blockedUntil > this.clock()) data.blockedUntil = this.blockedUntil;
+    if (this.paused) data.paused = this.paused;
+    this.saving = this.saving.then(() => this.store.save(data)).catch(() => {
+    });
+    return this.saving;
+  }
+};
+
+// development/cloud-sync/src/http.ts
+var pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+var encodePath = (path) => path.split("/").map(encodeURIComponent).join("/");
+var REPEATABLE = /* @__PURE__ */ new Set([
+  "GET",
+  "HEAD",
+  "PUT",
+  "DELETE",
+  "PROPFIND",
+  "MKCOL"
+]);
+var ATTEMPTS = 4;
+var LONGEST_WAIT_S = 60;
+var NOTED = ["depth", "overwrite", "if-none-match", "if-match"];
+var Gate = class {
+  constructor(pace, sleep, clock) {
+    this.pace = pace;
+    this.sleep = sleep;
+    this.clock = clock;
+    __publicField(this, "active", 0);
+    __publicField(this, "waiting", []);
+    __publicField(this, "next", 0);
+  }
+  async enter() {
+    while (this.active >= this.pace.concurrent)
+      await new Promise((wake) => this.waiting.push(wake));
+    this.active++;
+    const now = this.clock();
+    const at = Math.max(now, this.next);
+    this.next = at + this.pace.gap;
+    if (at > now) await this.sleep(at - now);
+  }
+  leave() {
+    this.active--;
+    this.waiting.shift()?.();
+  }
+};
+var Requester = class {
+  constructor(config, credentials, fetch2, sleep = pause, options = {}) {
+    this.config = config;
+    this.credentials = credentials;
+    this.fetch = fetch2;
+    this.sleep = sleep;
+    /** The server's clock minus ours, from its last answer's Date. */
+    __publicField(this, "skew", 0);
+    /** Until when every request waits: the server asked to be left. */
+    __publicField(this, "quietUntil", 0);
+    /** Why requests stopped: still busy after the pace's tries. Nutstore's
+     *  block lasts minutes, so the run's other requests (a probe's cleanup,
+     *  the lock's release) fail at once rather than each wait it out again
+     *  and spend the account's quota. */
+    __publicField(this, "gaveUp");
+    __publicField(this, "cache", /* @__PURE__ */ new Map());
+    __publicField(this, "gate");
+    __publicField(this, "pace");
+    /** Told when the server asks to wait, in seconds: the status says so. */
+    __publicField(this, "onWait");
+    __publicField(this, "log");
+    /** The remote folder's path on the server, for the log's paths. */
+    __publicField(this, "root");
+    __publicField(this, "clock");
+    __publicField(this, "budget");
+    this.pace = { ...providers[config.provider].pace, ...options.pace };
+    this.log = options.log;
+    this.root = options.root ?? "";
+    this.clock = options.clock ?? Date.now;
+    this.budget = options.budget;
+    this.gate = new Gate(this.pace, sleep, this.clock);
+  }
+  get s3() {
+    return providers[this.config.provider].transport === "s3";
+  }
+  async headers(method, url, body, extra) {
+    if (this.s3) {
+      const signed = await new AwsV4Signer({
+        url,
+        method,
+        body: body?.slice().buffer,
+        headers: {
+          ...extra,
+          "x-amz-content-sha256": await hash(body ?? new Uint8Array())
+        },
+        accessKeyId: this.credentials.account,
+        secretAccessKey: this.credentials.secret,
+        sessionToken: this.credentials.sessionToken || void 0,
+        service: "s3",
+        region: this.config.region,
+        cache: this.cache
+      }).sign();
+      return Object.fromEntries(signed.headers.entries());
+    }
+    const bytes = new TextEncoder().encode(
+      `${this.credentials.account}:${this.credentials.secret}`
+    );
+    return {
+      ...extra,
+      Authorization: `Basic ${btoa(Array.from(bytes, (b) => String.fromCharCode(b)).join(""))}`
+    };
+  }
+  /** One request, sent again while the server is busy (its pace's tries),
+   *  and after no clear answer if `repeat` (not a MOVE, nor the lock's
+   *  DELETE: done the first time, a second could take another device's
+   *  lock). Still busy after that: the sync stops ("serviceBusy"). */
+  async send(method, url, body, extra = {}, { repeat = REPEATABLE.has(method), unsure } = {}) {
+    let busyCount = 0;
+    if (this.gaveUp) throw this.gaveUp;
+    for (let attempt = 0; ; attempt++) {
+      const quiet = this.quietUntil - this.clock();
+      if (quiet > 0) await this.sleep(quiet);
+      const headers = await this.headers(method, url, body, extra);
+      try {
+        this.budget?.take();
+      } catch (error) {
+        throw this.gaveUp = error;
+      }
+      await this.gate.enter();
+      const started = Date.now();
+      let response;
+      try {
+        response = await this.fetch(url, { method, body, headers });
+      } catch {
+        this.note(method, url, extra, "no answer", started);
+        if (!repeat || attempt + 1 >= ATTEMPTS)
+          throw new SyncError("networkError");
+        unsure?.();
+        await this.sleep(backoff(500, attempt));
+        continue;
+      } finally {
+        this.gate.leave();
+      }
+      if (response.status >= 400) response = await buffered(response);
+      await this.note(method, url, extra, response, started);
+      if (response.status >= 300 && response.status < 400 && url.startsWith("https:") && /^http:/i.test(response.headers["location"] ?? ""))
+        throw new SyncError("insecureRedirect");
+      const date = Date.parse(response.headers["date"] ?? "");
+      if (Number.isFinite(date)) this.skew = date - Date.now();
+      const busy = [429, 503].includes(response.status);
+      const gateway = [502, 504].includes(response.status);
+      if (response.status === 503 && reasonOf(await response.text()) === "BlockedTemporarily") {
+        this.budget?.blocked();
+        const until = this.budget?.resumeAt() ?? this.clock() + WINDOW_MS;
+        throw this.gaveUp = new SyncError("serviceBlocked", [until]);
+      }
+      if (busy) {
+        const asked = retryAfter(response.headers["retry-after"]);
+        if (++busyCount >= this.pace.busyTries)
+          throw this.gaveUp = new SyncError(
+            response.status === 429 ? "rateLimited" : "serviceBusy",
+            [response.status]
+          );
+        if (asked > LONGEST_WAIT_S)
+          throw this.gaveUp = new SyncError("rateLimited");
+        const wait = Math.max(
+          backoff(this.pace.busyWait, busyCount - 1),
+          asked * 1e3
+        );
+        this.quietUntil = Math.max(this.quietUntil, this.clock() + wait);
+        this.onWait?.(Math.ceil(wait / 1e3));
+        await this.sleep(wait);
+        continue;
+      }
+      if (!gateway || !repeat || attempt + 1 >= ATTEMPTS) return response;
+      unsure?.();
+      await this.sleep(backoff(500, attempt));
+    }
+  }
+  /** The request in the log, when it is on: never a credential or a name. */
+  async note(method, url, extra, response, started) {
+    const log = this.log;
+    if (!log?.on) return;
+    const notes = Object.entries(extra).filter(([k]) => NOTED.includes(k.toLowerCase())).map(([k, v]) => `${k}: ${v}`);
+    if (extra.Destination) notes.push(`to ${this.pathOf(extra.Destination)}`);
+    let reason;
+    if (response !== "no answer" && response.status >= 400)
+      reason = reasonOf(await response.text().catch(() => ""));
+    log.add(
+      {
+        method,
+        path: this.pathOf(url),
+        notes,
+        status: response === "no answer" ? response : response.status,
+        ms: Date.now() - started,
+        reason
+      },
+      started
+    );
+  }
+  /** A request's path as the log shows it: under the remote folder, by
+   *  shape; above it (a parent folder made), by depth only. */
+  pathOf(url) {
+    let parsed;
+    try {
+      parsed = new URL(url);
+    } catch {
+      return "<invalid>";
+    }
+    const query = parsed.search ? "?list" : "";
+    const path = parsed.pathname;
+    if (path === this.root || path === `${this.root}/`)
+      return `<folder>/${query}`;
+    if (this.root && path.startsWith(`${this.root}/`))
+      return maskPath(path.slice(this.root.length + 1)) + query;
+    const depth = path.split("/").filter(Boolean).length;
+    return `<server>/${"<name>/".repeat(Math.max(0, depth - 1))}`;
+  }
+};
+async function buffered(response) {
+  const data = await response.bytes().catch(() => new Uint8Array());
+  const text = () => new TextDecoder().decode(data);
+  return {
+    ...response,
+    bytes: async () => data,
+    text: async () => text(),
+    json: async () => JSON.parse(text())
+  };
+}
+function backoff(first, attempt) {
+  return first * 2 ** attempt * (0.8 + Math.random() * 0.4);
+}
+function retryAfter(value) {
+  if (!value) return 0;
+  const seconds = Number(value);
+  if (Number.isFinite(seconds)) return Math.max(0, seconds);
+  const at = Date.parse(value);
+  return Number.isFinite(at) ? Math.max(0, (at - Date.now()) / 1e3) : 0;
+}
+function require2(response) {
+  if (response.status >= 200 && response.status < 300) return;
+  if ([401, 403].includes(response.status))
+    throw new SyncError("permissionError", [response.status]);
+  if (response.status === 429) throw new SyncError("rateLimited");
+  if (response.status === 503) throw new SyncError("serviceBusy", [503]);
+  if (response.status === 507) throw new SyncError("quotaError");
+  throw new SyncError("httpError", [response.status]);
+}
+
 // development/cloud-sync/src/listing.ts
 var ENTITIES = {
   amp: "&",
@@ -2475,181 +2249,88 @@ function nextLink(header2) {
 var PROPFIND_BODY = `<?xml version="1.0" encoding="utf-8"?>
 <d:propfind xmlns:d="DAV:"><d:prop><d:resourcetype/><d:getcontentlength/><d:getetag/><d:getlastmodified/></d:prop></d:propfind>`;
 
-// development/cloud-sync/src/plain-remote.ts
-var PlainStore = class {
-  constructor(store) {
-    this.store = store;
+// development/cloud-sync/src/folders.ts
+var parentOf = (path) => path.slice(0, Math.max(0, path.lastIndexOf("/")));
+var FolderMap = class {
+  constructor() {
+    __publicField(this, "present", /* @__PURE__ */ new Set());
+    __publicField(this, "complete", /* @__PURE__ */ new Set());
+    __publicField(this, "missing", /* @__PURE__ */ new Set());
   }
-  now() {
-    return this.store.now();
+  /** `dir` listed: there, and its folders are `children`. */
+  listed(dir, children) {
+    this.missing.delete(dir);
+    this.present.add(dir);
+    for (const c of children) this.present.add(dir ? `${dir}/${c}` : c);
+    this.complete.add(dir);
   }
-  get(key) {
-    return this.store.get(key);
+  /** `dir` there; `empty`: made here just now, so nothing is in it. */
+  there(dir, empty = false) {
+    this.missing.delete(dir);
+    this.present.add(dir);
+    if (empty) this.complete.add(dir);
   }
-  has(key) {
-    return this.store.has(key);
+  /** `dir` listed, and not there. */
+  absent(dir) {
+    this.gone(dir);
+    this.missing.add(dir);
   }
-  put(key, bytes) {
-    return this.store.put(key, bytes);
+  gone(dir) {
+    for (const set of [this.present, this.complete])
+      for (const d of [...set])
+        if (d === dir || d.startsWith(`${dir}/`)) set.delete(d);
   }
-  create(key, bytes) {
-    return this.store.create(key, bytes);
+  known(dir) {
+    return this.complete.has(dir);
   }
-  remove(key) {
-    return this.store.remove(key);
-  }
-  read(path) {
-    return this.store.read(path);
-  }
-  async list(enters, signal) {
-    const listing = { files: /* @__PURE__ */ new Map(), entries: /* @__PURE__ */ new Map() };
-    if (this.store.dav) await this.listDav(listing, enters, signal);
-    else await this.listS3(listing, enters, signal);
-    return listing;
-  }
-  /** One PROPFIND (Depth: 1) a folder: Nutstore, nginx and others refuse
-   *  an infinite depth. Pages its answer names (Link: next) are read too. */
-  async listDav(listing, enters, signal) {
-    const root = this.store.folderUrl();
-    const folders = [""];
-    let count = 0;
-    while (folders.length) {
-      checkAbort(signal);
-      const dir = folders.shift();
-      let url = dir ? `${root}${encodePath(dir)}/` : root;
-      const base = new URL(url);
-      let entries = 0;
-      while (url) {
-        const res = await this.store.request(
-          "PROPFIND",
-          url,
-          new TextEncoder().encode(PROPFIND_BODY),
-          { Depth: "1", "Content-Type": "application/xml; charset=utf-8" }
-        );
-        if (res.status === 404 && !dir) return;
-        require2(res);
-        for (const item of parseMultistatus(await res.text())) {
-          const name = childName(base, item);
-          if (name === null) continue;
-          entries++;
-          if (++count > MAX_FILES) throw new SyncError("tooManyFiles");
-          const path = dir ? `${dir}/${name}` : name;
-          if (item.folder) {
-            if (path.split("/").length > 48)
-              throw new SyncError("tooManyFiles");
-            if (path !== PLAIN_DIR && enters(path)) folders.push(path);
-          } else listing.files.set(path, statOf(item));
-        }
-        const next = nextLink(res.headers["link"]);
-        url = next && new URL(next, url).origin === base.origin ? new URL(next, url).toString() : null;
-      }
-      listing.entries.set(dir, entries);
-    }
-  }
-  async listS3(listing, enters, signal) {
-    const c = this.store.config;
-    const url = new URL(this.store.folderUrl());
-    const endpointPath = new URL(c.endpoint).pathname.replace(/\/$/, "");
-    url.pathname = c.pathStyle ? `${endpointPath}/${encodeURIComponent(c.bucket)}/` : `${endpointPath}/`;
-    const prefix = `${c.prefix}/`;
-    let token;
-    do {
-      checkAbort(signal);
-      const query = new URLSearchParams({ "list-type": "2", prefix });
-      if (token) query.set("continuation-token", token);
-      url.search = query.toString();
-      const res = await this.store.request("GET", url.toString());
-      require2(res);
-      const page = parseObjectList(await res.text());
-      for (const item of page.items) {
-        if (!item.name.startsWith(prefix)) continue;
-        const path = item.name.slice(prefix.length);
-        if (listing.files.size >= MAX_FILES)
-          throw new SyncError("tooManyFiles");
-        const parts = path.split("/");
-        const dirs = parts.slice(0, -1).map((_, i) => parts.slice(0, i + 1).join("/"));
-        if (!path || path.endsWith("/") || dirs[0] === PLAIN_DIR) continue;
-        if (dirs.every(enters)) listing.files.set(path, statOf(item));
-      }
-      token = page.next;
-    } while (token);
-  }
-  async stat(path) {
-    if (!this.store.dav) {
-      const res2 = await this.store.request("HEAD", this.store.target(path));
-      if (res2.status === 404) return null;
-      require2(res2);
-      return {
-        size: Number(res2.headers["content-length"] ?? 0),
-        tag: tagOf(res2.headers["etag"], 0, res2.headers["last-modified"])
-      };
-    }
-    const res = await this.store.request(
-      "PROPFIND",
-      this.store.target(path),
-      new TextEncoder().encode(PROPFIND_BODY),
-      { Depth: "0", "Content-Type": "application/xml; charset=utf-8" }
-    );
-    if (res.status === 404) return null;
-    require2(res);
-    const [item] = parseMultistatus(await res.text());
-    return item ? statOf(item) : null;
-  }
-  async write(path, bytes) {
-    const safe = this.store.dav && providers[this.store.config.provider].safeWrite;
-    let tag;
-    if (safe) {
-      const temporary = `${PLAIN_DIR}/tmp/${crypto.randomUUID()}`;
-      await this.store.putTagged(temporary, bytes);
-      try {
-        if (!await this.move(temporary, path, true))
-          throw new SyncError("httpError", [409]);
-      } catch (error) {
-        await this.store.remove(temporary).catch(() => {
-        });
-        throw error;
-      }
-      tag = "";
-    } else tag = await this.store.putTagged(path, bytes);
-    if (tag) return { size: bytes.length, tag };
-    return this.stat(path);
-  }
-  /** MOVE `from` to `to`; true once moved. Not overwriting, a `to` there
-   *  already is false. Its folders are made when the server says one is
-   *  missing. */
-  async move(from, to, overwrite) {
-    const send = () => this.store.request("MOVE", this.store.target(from), void 0, {
-      Destination: this.store.target(to),
-      Overwrite: overwrite ? "T" : "F"
-    });
-    let res = await send();
-    if ([404, 409].includes(res.status) && !await this.store.has(from))
-      return false;
-    if (res.status === 409 && !overwrite && await this.store.has(to))
-      return false;
-    if (res.status === 409) {
-      await this.store.parents(to);
-      res = await send();
-    }
-    if (res.status === 412) return false;
-    require2(res);
-    return true;
-  }
-  async rename(from, to) {
-    if (!this.store.dav) return false;
-    return this.move(from, to, false);
-  }
-  async removeFolder(path) {
-    if (!this.store.dav) return;
-    const res = await this.store.request(
-      "DELETE",
-      `${this.store.target(path)}/`
-    );
-    if (res.status !== 404) require2(res);
+  /** true: there; false: missing; undefined: not known. */
+  has(dir) {
+    if (this.present.has(dir)) return true;
+    if (this.missing.has(dir)) return false;
+    if (!dir) return void 0;
+    const parent = parentOf(dir);
+    if (this.complete.has(parent)) return false;
+    return this.has(parent) === false ? false : void 0;
   }
 };
+async function listFolder(store, dir, each = () => {
+}) {
+  const root = store.folderUrl();
+  let url = dir ? `${root}${encodePath(dir)}/` : root;
+  const base = new URL(url);
+  const out = { files: /* @__PURE__ */ new Map(), folders: [] };
+  while (url) {
+    const res = await store.request(
+      "PROPFIND",
+      url,
+      new TextEncoder().encode(PROPFIND_BODY),
+      { Depth: "1", "Content-Type": "application/xml; charset=utf-8" }
+    );
+    if (res.status === 404) {
+      store.folders.absent(dir);
+      return null;
+    }
+    require2(res);
+    for (const item of parseMultistatus(await res.text())) {
+      const name = childName(base, item);
+      if (name === null) continue;
+      each();
+      if (item.folder) out.folders.push(name);
+      else out.files.set(name, statOf(item));
+    }
+    const next = nextLink(res.headers["link"]);
+    url = next && new URL(next, url).origin === base.origin ? new URL(next, url).toString() : null;
+  }
+  store.folders.listed(dir, out.folders);
+  return out;
+}
 function statOf(item) {
   return { size: item.size, tag: tagOf(item.etag, item.size, item.modified) };
+}
+function tagOf(etag, size, modified) {
+  const e = etag?.trim().replace(/^W\//, "").replace(/^"|"$/g, "");
+  if (e) return e;
+  return modified ? `${size}@${Date.parse(modified) || modified}` : "";
 }
 function childName(base, item) {
   let path;
@@ -2665,9 +2346,260 @@ function childName(base, item) {
   return name && !name.includes("/") ? name : null;
 }
 
+// development/cloud-sync/src/transport.ts
+var RemoteStore = class {
+  constructor(config, credentials, fetch2, sleep = pause, options = {}) {
+    this.config = config;
+    __publicField(this, "dirs", /* @__PURE__ */ new Map());
+    /** What this run knows of the folders there (WebDAV). */
+    __publicField(this, "folders", new FolderMap());
+    __publicField(this, "making", /* @__PURE__ */ new Map());
+    __publicField(this, "learning", /* @__PURE__ */ new Map());
+    __publicField(this, "http");
+    __publicField(this, "dav");
+    this.dav = providers[config.provider].transport === "dav";
+    if (!credentials.account || !credentials.secret || this.dav && credentials.account.includes(":"))
+      throw new SyncError("credentialsRequired");
+    this.http = new Requester(config, credentials, fetch2, sleep, {
+      ...options,
+      root: new URL(this.folderUrl()).pathname.replace(/\/$/, "")
+    });
+  }
+  set onWait(listener) {
+    this.http.onWait = listener;
+  }
+  now() {
+    return Date.now() + this.http.skew;
+  }
+  /** The remote folder's address, ending in "/". */
+  folderUrl() {
+    const c = this.config;
+    const url = new URL(c.endpoint);
+    const s3 = !this.dav;
+    if (s3 && !c.pathStyle) url.hostname = `${c.bucket}.${url.hostname}`;
+    url.pathname = url.pathname.replace(/\/$/, "") + "/" + encodePath(s3 && c.pathStyle ? `${c.bucket}/${c.prefix}` : c.prefix) + "/";
+    return url.toString();
+  }
+  target(key) {
+    if (!relativePath(key)) throw new SyncError("invalidPath");
+    return this.folderUrl() + encodePath(key);
+  }
+  request(method, url, body, extra = {}, options = {}) {
+    return this.http.send(method, url, body, extra, options);
+  }
+  /** The folders `key` goes in, made from the deepest up: those there
+   *  already cost one refused MKCOL at most. */
+  async parents(key) {
+    if (!this.dav) return;
+    const parts = `${this.config.prefix}/${key}`.split("/").slice(0, -1);
+    const paths = parts.map(
+      (_, i) => parts.slice(0, i + 1).map(encodeURIComponent).join("/") + "/"
+    );
+    await this.ensure(paths, paths.length - 1);
+  }
+  ensure(paths, i) {
+    const path = paths[i];
+    let made = this.dirs.get(path);
+    if (!made) {
+      const refused2 = () => new SyncError("folderNotCreated", [
+        decodeURIComponent(path.slice(0, -1))
+      ]);
+      made = (async () => {
+        if (await this.folder(path)) return;
+        if (i === 0) throw refused2();
+        await this.ensure(paths, i - 1);
+        if (!await this.folder(path)) throw refused2();
+      })();
+      this.dirs.set(path, made);
+      made.catch(() => this.dirs.delete(path));
+    }
+    return made;
+  }
+  /** MKCOL: whether the folder is there now. "Already there" is 405;
+   *  Nutstore says 409, as for a missing parent, so a 409 is looked at. */
+  async folder(path) {
+    const url = `${this.config.endpoint}/${path}`;
+    const res = await this.request("MKCOL", url);
+    if (res.status >= 200 && res.status < 300 || res.status === 405)
+      return true;
+    if ([401, 403, 429, 507].includes(res.status)) require2(res);
+    return this.isFolder(url);
+  }
+  async isFolder(url) {
+    const res = await this.request("PROPFIND", url, void 0, { Depth: "0" });
+    return res.status === 207 || res.status === 200;
+  }
+  async get(key) {
+    return (await this.read(key))?.bytes ?? null;
+  }
+  /** A file's content, and its tag as the answer gives it. */
+  async read(key) {
+    const res = await this.request("GET", this.target(key));
+    if (res.status === 404) return null;
+    require2(res);
+    const bytes = await res.bytes();
+    return {
+      bytes,
+      tag: tagOf(
+        res.headers["etag"],
+        bytes.length,
+        res.headers["last-modified"]
+      )
+    };
+  }
+  async has(key) {
+    const res = await this.request("HEAD", this.target(key));
+    if (res.status === 404) return false;
+    require2(res);
+    return true;
+  }
+  async put(key, bytes) {
+    await this.putTagged(key, bytes);
+  }
+  /** A PUT, its folders made first when they are known to be missing,
+   *  else when it says one is; the new tag when the answer names it. */
+  async putTagged(key, bytes) {
+    const url = this.target(key);
+    const dir = parentOf(key);
+    if (this.dav && this.folders.has(dir) === false)
+      await this.makeFolders(key);
+    let res = await this.request("PUT", url, bytes);
+    if (this.dav && [404, 409].includes(res.status)) {
+      for (let above = dir; above; ) {
+        above = parentOf(above);
+        if (this.folders.known(above)) break;
+        let learnt = this.learning.get(above);
+        if (!learnt) {
+          learnt = listFolder(this, above).catch(() => null);
+          this.learning.set(above, learnt);
+        }
+        if (await learnt) break;
+      }
+      await this.makeFolders(key);
+      res = await this.request("PUT", url, bytes);
+    }
+    require2(res);
+    if (this.dav) this.folders.there(dir);
+    const etag = res.headers["etag"];
+    return etag ? tagOf(etag, bytes.length, void 0) : "";
+  }
+  /** The folders `key` goes in: from the top down where what is there is
+   *  known (one MKCOL each), else from the deepest up (parents). */
+  async makeFolders(key) {
+    const parts = ["", ...parentOf(key).split("/").filter(Boolean)];
+    const dirOf = (i2) => parts.slice(1, i2 + 1).join("/");
+    let i = parts.length - 1;
+    while (i >= 0 && this.folders.has(dirOf(i)) !== true) i--;
+    if (i < 0) {
+      i = parts.findIndex((_, j) => this.folders.has(dirOf(j)) === false) - 1;
+      if (i < -1) return this.parents(key);
+    }
+    for (let j = i + 1; j < parts.length; j++) {
+      const dir = dirOf(j);
+      let made = this.making.get(dir);
+      if (!made) {
+        made = this.mkcol(dir, this.folders.has(dir) === false);
+        this.making.set(dir, made);
+        made.then((ok) => ok || this.making.delete(dir)).catch(() => {
+        });
+      }
+      if (!await made) return this.parents(key);
+    }
+  }
+  async mkcol(dir, missing) {
+    const res = await this.request(
+      "MKCOL",
+      dir ? `${this.folderUrl()}${encodePath(dir)}/` : this.folderUrl()
+    );
+    if ([401, 403, 429, 503, 507].includes(res.status)) require2(res);
+    if (res.status >= 200 && res.status < 300 || res.status === 405) {
+      this.folders.there(dir, missing && res.status !== 405);
+      return true;
+    }
+    return false;
+  }
+  async create(key, bytes) {
+    if (!this.dav) {
+      let resent = false;
+      const res = await this.request(
+        "PUT",
+        this.target(key),
+        bytes,
+        { "If-None-Match": "*" },
+        { unsure: () => resent = true }
+      );
+      if (res.status === 412) {
+        if (!resent) return false;
+        const there = await this.get(key);
+        return !!there && await hash(there) === await hash(bytes);
+      }
+      require2(res);
+      return true;
+    }
+    const temporary = `${key}.tmp-${crypto.randomUUID()}`;
+    await this.put(temporary, bytes);
+    let moved = false;
+    try {
+      const res = await this.request(
+        "MOVE",
+        this.target(temporary),
+        void 0,
+        { Destination: this.target(key), Overwrite: "F" }
+      );
+      moved = res.status >= 200 && res.status < 300;
+      if (res.status === 412 || res.status === 409 && await this.has(key))
+        return false;
+      require2(res);
+      return true;
+    } finally {
+      if (!moved) await this.remove(temporary).catch(() => {
+      });
+    }
+  }
+  async remove(key) {
+    const res = await this.request(
+      "DELETE",
+      this.target(key),
+      void 0,
+      {},
+      // Done the first time, a second could take another device's lock.
+      { repeat: key !== LOCK && key !== PLAIN_LOCK }
+    );
+    if (res.status !== 404) require2(res);
+  }
+};
+async function testConnection(store, dir = "v1/probes") {
+  const key = `${dir}/${crypto.randomUUID()}`;
+  const original = crypto.getRandomValues(new Uint8Array(32));
+  let created = false;
+  try {
+    created = await refused(
+      "permissionWrite",
+      () => store.create(key, original)
+    );
+    if (!created) throw new SyncError("unsafeServer");
+    if (await store.create(key, new Uint8Array([9])))
+      throw new SyncError("unsafeServer");
+    const read2 = await refused("permissionRead", () => store.get(key));
+    if (!read2 || await hash(read2) !== await hash(original))
+      throw new SyncError("unsafeServer");
+  } finally {
+    if (created) await refused("permissionDelete", () => store.remove(key));
+  }
+}
+async function refused(code, run) {
+  try {
+    return await run();
+  } catch (error) {
+    if (error instanceof SyncError && error.code === "permissionError" && error.args[0] === 403)
+      throw new SyncError(code);
+    throw error;
+  }
+}
+
 // development/cloud-sync/src/pending.ts
 var KEPT2 = 2e4;
-var SAVE_EVERY = 100;
+var SAVE_EVERY2 = 100;
 var markerKey = (id) => `v1/pending/${id}.json`;
 function parsePending(value) {
   const p = value;
@@ -2705,7 +2637,7 @@ var PendingBlocks = class {
   }
   stored(hash3) {
     this.pending.hashes.push(hash3);
-    if (++this.since >= SAVE_EVERY) void this.save();
+    if (++this.since >= SAVE_EVERY2) void this.save();
   }
   /** Kept for the next run: this one stopped before publishing. */
   save() {
@@ -2737,6 +2669,7 @@ var lockNoteIn = (storage, key) => ({
   load: () => storage.get(`lock:${key}`),
   save: (note) => storage.set(`lock:${key}`, note)
 });
+var CHECKED_MS = 5e3;
 var RENEW_MS = 1e4;
 var STALE_MS = 3 * RENEW_MS;
 function parseNote(value) {
@@ -2757,6 +2690,7 @@ var RemoteLock = class {
     });
     __publicField(this, "renew");
     __publicField(this, "bytes", () => encode(this.owner));
+    __publicField(this, "checkedAt", -Infinity);
   }
   noted() {
     return this.note?.save({ ...this.owner, seen: Date.now() });
@@ -2794,16 +2728,21 @@ var RemoteLock = class {
     await this.store.remove(this.key);
     return true;
   }
-  /** Throws unless the remote lock is still this run's. */
-  async check() {
+  /** Throws unless the remote lock is still this run's. `recent`: a check
+   *  a moment ago stands (only a person's Unlock elsewhere takes the lock,
+   *  and a request saved counts on a service with a quota - Nutstore). */
+  async check(recent = false) {
+    if (recent && Date.now() - this.checkedAt < CHECKED_MS) return;
+    this.checkedAt = -Infinity;
     if (!same(await this.store.get(this.key), this.bytes()))
       throw new SyncError("lockLost");
+    this.checkedAt = Date.now();
   }
   /** Removed only while it is still this run's; the note stays when that
    *  fails, so the next run takes it back. */
   async release() {
     clearInterval(this.renew);
-    await this.check();
+    await this.check(true);
     await this.store.remove(this.key);
     await this.note?.save(null);
   }
@@ -3243,6 +3182,7 @@ async function synchronize(options) {
       for (ahead = Math.max(ahead, from); ahead < actions.length; ahead++) {
         const { path, kind } = actions[ahead];
         if (done.has(path) || !TRANSFERS.has(kind)) continue;
+        if (options.stop?.()) return;
         if (kind !== "download" || files[path]) return;
         if (!pool.tryTake(remote.files[path].size)) return;
         const bytes = download(store, remote.files[path], signal);
@@ -3266,6 +3206,9 @@ async function synchronize(options) {
       }
     };
     let reached = 0, sending = 0;
+    let left = actions.filter(
+      (a) => TRANSFERS.has(a.kind) && !done.has(a.path)
+    ).length;
     const report = () => progress("transferring", reached - sending, actions.length);
     for (let i = 0; i < actions.length; i++) {
       fetchAhead(i);
@@ -3276,6 +3219,13 @@ async function synchronize(options) {
       report();
       const l = files[path], r = remote.files[path];
       if (done.has(path)) continue;
+      if (TRANSFERS.has(kind)) {
+        if (options.stop?.() && !fetching.has(path)) {
+          result.paused = [actions.length - left, actions.length];
+          break;
+        }
+        left--;
+      }
       if (kind === "equal") {
         base.files[path] = l.hash;
         result.unchanged++;
@@ -3368,7 +3318,7 @@ async function synchronize(options) {
         }
       });
     }
-    reached = actions.length;
+    reached = result.paused ? reached : actions.length;
     await pool.drain();
     checkAbort(signal);
     await local.check();
@@ -3387,10 +3337,10 @@ async function synchronize(options) {
       keep: options.keep,
       onKeep: options.onKeep,
       cleanupDue: options.cleanupDue ?? false,
-      ownLock
+      ownLock: () => lock.check(true)
     });
     await blocks2.done();
-    if (!result.deferred.length && !result.notTrashed.length && next.revision)
+    if (!result.deferred.length && !result.notTrashed.length && !result.paused && next.revision)
       base.revision = next.revision;
     await options.saveBase(base);
     completed = true;
@@ -3617,13 +3567,141 @@ function parsePlainState(raw) {
 }
 var encodeState = (state) => encode(state);
 
+// development/cloud-sync/src/plain-store.ts
+async function refusePlainFolder(raw) {
+  if (await raw.has(PLAIN_STATE)) throw new SyncError("remoteHoldsPlain");
+}
+async function openPlainStore(raw) {
+  const head = await raw.get(HEAD);
+  if (!head) await refusePlainFolder(raw);
+  let format;
+  try {
+    format = head && JSON.parse(new TextDecoder().decode(head))?.format;
+  } catch {
+    format = void 0;
+  }
+  if (format === ENCRYPTION_FORMAT || await raw.has(ENCRYPTED_HEAD))
+    throw new SyncError("remoteEncrypted");
+  return raw;
+}
+
+// development/cloud-sync/src/encrypted-store.ts
+var ENCRYPTED_HEAD = "v2/head.bin";
+var EncryptedStore = class {
+  constructor(raw, cipher, fingerprint) {
+    this.raw = raw;
+    this.cipher = cipher;
+    this.fingerprint = fingerprint;
+  }
+  now() {
+    return this.raw.now?.() ?? Date.now();
+  }
+  async verifyDescriptor() {
+    const descriptor = await this.raw.get(HEAD);
+    if (!descriptor) throw new SyncError("encryptionMetadataMissing");
+    if (await hash(encode(parseEncryptionMetadata(descriptor))) !== this.fingerprint)
+      throw new SyncError("encryptionChanged");
+  }
+  async physical(key) {
+    if (key === LOCK) return LOCK;
+    if (key === HEAD) return ENCRYPTED_HEAD;
+    if (key === HISTORY) return "v2/history.bin";
+    if (/^v1\/blocks\/[a-f0-9]{2}\/[a-f0-9]{64}$/.test(key)) {
+      const id = await this.cipher.name(key);
+      return `v2/blocks/${id.slice(0, 2)}/${id}`;
+    }
+    const snapshot = /^v1\/snapshots\/([0-9a-f-]{36})\.json$/.exec(key);
+    if (snapshot) return `v2/snapshots/${snapshot[1]}.bin`;
+    const probe = /^v1\/probes\/([0-9a-f-]{36})$/.exec(key);
+    if (probe) return `v2/probes/${probe[1]}.bin`;
+    const pending = /^v1\/pending\/([0-9a-f-]{36})\.json$/.exec(key);
+    if (pending) return `v2/pending/${pending[1]}.bin`;
+    throw new SyncError("invalidPath");
+  }
+  async get(key) {
+    if (key === HEAD) await this.verifyDescriptor();
+    const raw = await this.raw.get(await this.physical(key));
+    return raw && key !== LOCK ? this.cipher.open(key, raw) : raw;
+  }
+  async has(key) {
+    return this.raw.has(await this.physical(key));
+  }
+  async put(key, value) {
+    if (key === LOCK) throw new SyncError("invalidPath");
+    if (key === HEAD) await this.verifyDescriptor();
+    await this.raw.put(
+      await this.physical(key),
+      await this.cipher.seal(key, value)
+    );
+  }
+  async create(key, value) {
+    return this.raw.create(
+      await this.physical(key),
+      key === LOCK ? value : await this.cipher.seal(key, value)
+    );
+  }
+  async remove(key) {
+    await this.raw.remove(await this.physical(key));
+  }
+};
+async function openEncryptedStore(raw, password, options = {}) {
+  validatePassword(password);
+  checkAbort(options.signal);
+  const existing = await raw.get(HEAD);
+  if (existing) {
+    const unlocked = await unlockEncryption(existing, password, options.pin);
+    checkAbort(options.signal);
+    return new EncryptedStore(raw, unlocked.cipher, unlocked.fingerprint);
+  }
+  if (options.pin || await raw.has(ENCRYPTED_HEAD))
+    throw new SyncError("encryptionMetadataMissing");
+  await refusePlainFolder(raw);
+  await testConnection(raw);
+  checkAbort(options.signal);
+  const owner = encode({
+    id: crypto.randomUUID(),
+    startedAt: (/* @__PURE__ */ new Date()).toISOString()
+  });
+  if (!await raw.create(LOCK, owner)) throw new SyncError("locked");
+  const ownLock = async () => {
+    const current = await raw.get(LOCK);
+    if (!current || current.length !== owner.length || owner.some((b, i) => b !== current[i]))
+      throw new SyncError("lockLost");
+  };
+  let completed = false;
+  try {
+    await ownLock();
+    checkAbort(options.signal);
+    const appeared = await raw.get(HEAD);
+    const unlocked = appeared ? await unlockEncryption(appeared, password, options.pin) : await newEncryption(password);
+    checkAbort(options.signal);
+    await ownLock();
+    if (!appeared) {
+      if (!await raw.create(HEAD, encode(unlocked.metadata)))
+        throw new SyncError("lockLost");
+      const written = await raw.get(HEAD);
+      if (!written) throw new SyncError("encryptionMetadataMissing");
+      await unlockEncryption(written, password, unlocked.fingerprint);
+    }
+    completed = true;
+    return new EncryptedStore(raw, unlocked.cipher, unlocked.fingerprint);
+  } finally {
+    try {
+      await ownLock();
+      await raw.remove(LOCK);
+    } catch {
+      if (completed) throw new SyncError("unlockFailed");
+    }
+  }
+}
+
 // development/cloud-sync/src/plain-sync.ts
 var entry = (hashed, size) => ({
   hash: hashed,
   size,
   blocks: []
 });
-var parentOf = (path) => path.slice(0, Math.max(0, path.lastIndexOf("/")));
+var parentOf2 = (path) => path.slice(0, Math.max(0, path.lastIndexOf("/")));
 async function syncPlain(o) {
   const { local, remote, signal } = o;
   const progress = o.progress ?? (() => {
@@ -3635,8 +3713,8 @@ async function syncPlain(o) {
   const lastSynced = { ...o.base.parked, ...o.base.files };
   checkScanned(files, { format: FORMAT, files: hashes(o.base.files) }, local);
   checkAbort(signal);
-  const look = await survey(o, files, lastSynced, {});
-  if (Object.keys(lastSynced).length && !look.unknown.size && Object.keys(look.base).length === Object.keys(o.base.files).length && look.actions.every((a) => a.kind === "equal"))
+  const look = changedHere(o, files, lastSynced) ? null : await survey(o, files, lastSynced, {});
+  if (look && Object.keys(lastSynced).length && !look.unknown.size && Object.keys(look.base).length === Object.keys(o.base.files).length && look.actions.every((a) => a.kind === "equal"))
     return {
       uploaded: 0,
       downloaded: 0,
@@ -3663,7 +3741,7 @@ async function syncPlain(o) {
         throw new SyncError("remoteHoldsChunks");
     }
     const state = parsePlainState(rawState)?.files ?? {};
-    const { listing, stats, base, parked, unknown, remoteFiles, actions } = await survey(o, files, lastSynced, state);
+    const { listing, stats, base, parked, unknown, remoteFiles, actions } = await survey(o, files, lastSynced, state, look?.listing);
     const result = {
       uploaded: 0,
       downloaded: 0,
@@ -3679,8 +3757,11 @@ async function syncPlain(o) {
     if (Object.keys(parked).length) finishedSoFar.parked = parked;
     if (!rawState) finishedSoFar.unfinished = true;
     const deleted = /* @__PURE__ */ new Set();
-    const record = (path, hashed, tag) => {
+    const untagged = /* @__PURE__ */ new Map();
+    const record = (path, hashed, tag, size = -1) => {
       next[path] = { hash: hashed, tag };
+      if (!tag && size >= 0) untagged.set(path, size);
+      else untagged.delete(path);
     };
     const done = /* @__PURE__ */ new Set();
     const gone = /* @__PURE__ */ new Map();
@@ -3693,8 +3774,7 @@ async function syncPlain(o) {
       checkAbort(signal);
       if (!await remote.rename(from, a.path)) continue;
       gone.delete(files[a.path].hash);
-      const stat = await remote.stat(a.path);
-      record(a.path, files[a.path].hash, stat?.tag ?? "");
+      record(a.path, files[a.path].hash, "", files[a.path].size);
       delete next[from];
       deleted.add(from);
       done.add(from).add(a.path);
@@ -3708,7 +3788,7 @@ async function syncPlain(o) {
         return;
       }
       const stat = await remote.write(path, current);
-      record(path, l.hash, stat?.tag ?? "");
+      record(path, l.hash, stat?.tag ?? "", current.length);
       result.uploaded++;
     };
     const keepRemote = async (path, hashed, bytes) => {
@@ -3719,7 +3799,7 @@ async function syncPlain(o) {
         const there = stats.get(target);
         if ((!there || next[target]?.hash === hashed) && (existing ? await hash(existing) === hashed : await local.apply(target, bytes, null) === true)) {
           const stat = await remote.write(target, bytes);
-          record(target, hashed, stat?.tag ?? "");
+          record(target, hashed, stat?.tag ?? "", bytes.length);
           result.conflicts.push(target);
           return;
         }
@@ -3780,6 +3860,9 @@ async function syncPlain(o) {
     };
     let finished = 0;
     const report = () => progress("transferring", finished, actions.length);
+    let left = actions.filter(
+      (a) => a.kind !== "equal" && a.kind !== "forget" && !done.has(a.path)
+    ).length;
     for (const { path, kind } of actions) {
       checkAbort(signal);
       await local.check();
@@ -3789,6 +3872,13 @@ async function syncPlain(o) {
         continue;
       }
       const l = files[path];
+      if (kind !== "equal" && kind !== "forget") {
+        if (o.stop?.()) {
+          result.paused = [actions.length - left, actions.length];
+          break;
+        }
+        left--;
+      }
       if (kind === "equal") {
         record(path, l.hash, stats.get(path).tag);
         result.unchanged++;
@@ -3825,8 +3915,12 @@ async function syncPlain(o) {
     checkAbort(signal);
     await local.check();
     progress("publishing", actions.length, actions.length);
+    for (const [path, stat] of await remote.tagsOf([...untagged.keys()]))
+      if (stat.size === untagged.get(path) && next[path])
+        next[path] = { ...next[path], tag: stat.tag };
     const added = Object.keys(next).filter((p) => !listing.files.has(p));
-    await removeEmptied(remote, listing.entries, deleted, added);
+    if (!result.paused)
+      await removeEmptied(remote, listing.entries, deleted, added);
     const nextState = {};
     for (const [path, stat] of listing.files) {
       const known = state[path];
@@ -3859,12 +3953,19 @@ async function syncPlain(o) {
     }
   }
 }
-async function survey(o, files, lastSynced, state) {
+function changedHere(o, files, lastSynced) {
+  if (!Object.keys(lastSynced).length || o.base.unfinished) return true;
+  const { local } = o;
+  for (const path in files)
+    if (local.wants(path) && o.base.files[path]?.hash !== files[path].hash)
+      return true;
+  for (const path in o.base.files)
+    if (local.wants(path) && !(path in files)) return true;
+  return false;
+}
+async function survey(o, files, lastSynced, state, listed) {
   const { local, remote, signal } = o;
-  const listing = await remote.list(
-    (dir) => local.enters?.(dir) ?? descend(dir),
-    signal
-  );
+  const listing = listed ?? await remote.list((dir) => local.enters?.(dir) ?? descend(dir), signal);
   const sizes = {};
   for (const [path, stat] of listing.files)
     if (inScope(path)) sizes[path] = entry("", stat.size);
@@ -3919,23 +4020,232 @@ async function removeEmptied(remote, entries, deleted, added) {
     if (count.has(dir)) count.set(dir, count.get(dir) + by);
   };
   for (const path of added) {
-    let dir = parentOf(path);
-    while (dir && !count.has(dir)) dir = parentOf(dir);
+    let dir = parentOf2(path);
+    while (dir && !count.has(dir)) dir = parentOf2(dir);
     change(dir, 1);
   }
-  for (const path of deleted) change(parentOf(path), -1);
+  for (const path of deleted) change(parentOf2(path), -1);
   const dirs = [...count.keys()].filter(Boolean).sort((a, b) => b.split("/").length - a.split("/").length);
   for (const dir of dirs) {
     if (count.get(dir) > 0 || !entries.get(dir)) continue;
     try {
       await remote.removeFolder(dir);
-      change(parentOf(dir), -1);
+      change(parentOf2(dir), -1);
     } catch {
     }
   }
 }
 
+// development/cloud-sync/src/plain-remote.ts
+var PlainStore = class {
+  constructor(store) {
+    this.store = store;
+  }
+  now() {
+    return this.store.now();
+  }
+  get(key) {
+    return this.store.get(key);
+  }
+  has(key) {
+    return this.store.has(key);
+  }
+  put(key, bytes) {
+    return this.store.put(key, bytes);
+  }
+  create(key, bytes) {
+    return this.store.create(key, bytes);
+  }
+  remove(key) {
+    return this.store.remove(key);
+  }
+  read(path) {
+    return this.store.read(path);
+  }
+  async list(enters, signal) {
+    const listing = { files: /* @__PURE__ */ new Map(), entries: /* @__PURE__ */ new Map() };
+    if (this.store.dav) await this.listDav(listing, enters, signal);
+    else await this.listS3(listing, enters, signal);
+    return listing;
+  }
+  /** One PROPFIND (Depth: 1) a folder: Nutstore, nginx and others refuse
+   *  an infinite depth. Pages its answer names (Link: next) are read too. */
+  async listDav(listing, enters, signal) {
+    const folders = [""];
+    let count = 0;
+    while (folders.length) {
+      checkAbort(signal);
+      const dir = folders.shift();
+      const listed = await listFolder(this.store, dir, () => {
+        if (++count > MAX_FILES) throw new SyncError("tooManyFiles");
+      });
+      if (!listed && !dir) return;
+      if (!listed) throw new SyncError("httpError", [404]);
+      for (const name of listed.folders) {
+        const path = dir ? `${dir}/${name}` : name;
+        if (path.split("/").length > 48) throw new SyncError("tooManyFiles");
+        if (path !== PLAIN_DIR && enters(path)) folders.push(path);
+      }
+      for (const [name, stat] of listed.files)
+        listing.files.set(dir ? `${dir}/${name}` : name, stat);
+      listing.entries.set(dir, listed.files.size + listed.folders.length);
+    }
+  }
+  async listS3(listing, enters, signal) {
+    const c = this.store.config;
+    const url = new URL(this.store.folderUrl());
+    const endpointPath = new URL(c.endpoint).pathname.replace(/\/$/, "");
+    url.pathname = c.pathStyle ? `${endpointPath}/${encodeURIComponent(c.bucket)}/` : `${endpointPath}/`;
+    const prefix = `${c.prefix}/`;
+    let token;
+    do {
+      checkAbort(signal);
+      const query = new URLSearchParams({ "list-type": "2", prefix });
+      if (token) query.set("continuation-token", token);
+      url.search = query.toString();
+      const res = await this.store.request("GET", url.toString());
+      require2(res);
+      const page = parseObjectList(await res.text());
+      for (const item of page.items) {
+        if (!item.name.startsWith(prefix)) continue;
+        const path = item.name.slice(prefix.length);
+        if (listing.files.size >= MAX_FILES)
+          throw new SyncError("tooManyFiles");
+        const parts = path.split("/");
+        const dirs = parts.slice(0, -1).map((_, i) => parts.slice(0, i + 1).join("/"));
+        if (!path || path.endsWith("/") || dirs[0] === PLAIN_DIR) continue;
+        if (dirs.every(enters)) listing.files.set(path, statOf(item));
+      }
+      token = page.next;
+    } while (token);
+  }
+  async stat(path) {
+    if (!this.store.dav) {
+      const res2 = await this.store.request("HEAD", this.store.target(path));
+      if (res2.status === 404) return null;
+      require2(res2);
+      return {
+        size: Number(res2.headers["content-length"] ?? 0),
+        tag: tagOf(res2.headers["etag"], 0, res2.headers["last-modified"])
+      };
+    }
+    const res = await this.store.request(
+      "PROPFIND",
+      this.store.target(path),
+      new TextEncoder().encode(PROPFIND_BODY),
+      { Depth: "0", "Content-Type": "application/xml; charset=utf-8" }
+    );
+    if (res.status === 404) return null;
+    require2(res);
+    const [item] = parseMultistatus(await res.text());
+    return item ? statOf(item) : null;
+  }
+  async write(path, bytes) {
+    const safe = this.store.dav && providers[this.store.config.provider].safeWrite;
+    let tag;
+    if (safe) {
+      const temporary = `${PLAIN_DIR}/tmp/${crypto.randomUUID()}`;
+      await this.store.putTagged(temporary, bytes);
+      try {
+        if (!await this.move(temporary, path, true))
+          throw new SyncError("httpError", [409]);
+      } catch (error) {
+        await this.store.remove(temporary).catch(() => {
+        });
+        throw error;
+      }
+      tag = "";
+    } else tag = await this.store.putTagged(path, bytes);
+    return tag ? { size: bytes.length, tag } : null;
+  }
+  async tagsOf(paths) {
+    const out = /* @__PURE__ */ new Map();
+    if (!this.store.dav) {
+      for (const path of paths) {
+        const stat = await this.stat(path);
+        if (stat) out.set(path, stat);
+      }
+      return out;
+    }
+    const dirs = /* @__PURE__ */ new Map();
+    for (const path of paths)
+      dirs.set(parentOf(path), [...dirs.get(parentOf(path)) ?? [], path]);
+    for (const [dir, inDir] of dirs) {
+      const listed = await listFolder(this.store, dir).catch(() => null);
+      for (const path of inDir) {
+        const stat = listed?.files.get(path.slice(dir ? dir.length + 1 : 0));
+        if (stat?.tag) out.set(path, stat);
+      }
+    }
+    return out;
+  }
+  /** MOVE `from` to `to`; true once moved. Not overwriting, a `to` there
+   *  already is false. Its folders are made when the server says one is
+   *  missing. */
+  async move(from, to, overwrite) {
+    const send = () => this.store.request("MOVE", this.store.target(from), void 0, {
+      Destination: this.store.target(to),
+      Overwrite: overwrite ? "T" : "F"
+    });
+    let res = await send();
+    if ([404, 409].includes(res.status) && !await this.store.has(from))
+      return false;
+    if (res.status === 409 && !overwrite && await this.store.has(to))
+      return false;
+    if (res.status === 409) {
+      await this.store.parents(to);
+      res = await send();
+    }
+    if (res.status === 412) return false;
+    require2(res);
+    return true;
+  }
+  async rename(from, to) {
+    if (!this.store.dav) return false;
+    return this.move(from, to, false);
+  }
+  async removeFolder(path) {
+    if (!this.store.dav) return;
+    const res = await this.store.request(
+      "DELETE",
+      `${this.store.target(path)}/`
+    );
+    if (res.status !== 404) require2(res);
+    this.store.folders.gone(path);
+  }
+};
+
 // development/cloud-sync/src/run.ts
+async function openRemote(o) {
+  const { ctx, settings, tested, root, config, store, test, signal } = o;
+  const key = await settings.baseKey(root, config);
+  const pin = await ctx.storage.global.get(`vault:${key}`);
+  if (pin != null && (typeof pin !== "string" || !/^[a-f0-9]{64}$/.test(pin)))
+    throw new SyncError("invalidBase");
+  let opened;
+  if (config.layout === "plain") {
+    const plain = new PlainStore(store);
+    if (test || !tested.has(key))
+      await testConnection(plain, `${PLAIN_DIR}/probes`);
+    tested.add(key);
+    checkAbort(signal);
+    return { key, opened: plain, plain };
+  }
+  if (config.encrypt) {
+    o.unlocking();
+    const encrypted = await openEncryptedStore(
+      store,
+      await settings.password(root, config),
+      { pin, signal }
+    );
+    await ctx.storage.global.set(`vault:${key}`, encrypted.fingerprint);
+    opened = encrypted;
+  } else opened = await openPlainStore(store);
+  if (test || !tested.has(key)) await testConnection(opened);
+  tested.add(key);
+  checkAbort(signal);
+  return { key, opened };
+}
 function runPlain(run, remote) {
   const storage = run.ctx.storage.global;
   return (async () => syncPlain({
@@ -3947,7 +4257,8 @@ function runPlain(run, remote) {
     progress: run.progress,
     parallel: run.config.parallel,
     lockNote: lockNoteIn(storage, run.key),
-    allowDeletions: run.allowDeletions
+    allowDeletions: run.allowDeletions,
+    stop: run.stop
   }))();
 }
 async function runChunks(run, opened, restore) {
@@ -3976,15 +4287,100 @@ async function runChunks(run, opened, restore) {
     pending: pendingIn(storage, key),
     lockNote: lockNoteIn(storage, key),
     allowDeletions: run.allowDeletions,
-    progress: run.progress
+    progress: run.progress,
+    stop: run.stop
   });
   if (cleanupDue) await storage.set(cleaned, Date.now());
   return result;
 }
 
+// development/cloud-sync/src/quota.ts
+var QUOTA_CODES = ["requestBudget", "serviceBlocked"];
+var QuotaPauses = class {
+  constructor(storage, resume2, now = Date.now) {
+    this.storage = storage;
+    this.resume = resume2;
+    this.now = now;
+    __publicField(this, "budgets", /* @__PURE__ */ new Map());
+    __publicField(this, "timer");
+  }
+  /** The account's budget; none where its service has no quota. */
+  async of(config, account) {
+    const { quota } = providers[config.provider];
+    if (!quota || !account) return void 0;
+    const id = await hash(
+      encode([config.provider, config.endpoint, account.toLowerCase()])
+    );
+    const key = `budget:${id.slice(0, 32)}`;
+    let budget = this.budgets.get(key);
+    if (!budget) {
+      budget = new Budget(quota, {
+        load: () => this.storage.get(key),
+        save: (data) => this.storage.set(key, data)
+      }).load();
+      this.budgets.set(key, budget);
+    }
+    return budget;
+  }
+  /** Throws, and has the sync go on later, while the budget says wait. */
+  check(budget) {
+    const at = budget?.waitUntil();
+    if (!budget || !at) return;
+    this.schedule(at);
+    throw new SyncError(budget.isBlocked ? "serviceBlocked" : "requestBudget", [
+      at
+    ]);
+  }
+  /** A run's end: a pause kept, and its sync goes on when it may. */
+  async finished(budget, result) {
+    if (!budget) return;
+    budget.paused = result.paused;
+    await budget.save();
+    if (result.paused) this.schedule(budget.resumeAt());
+  }
+  /** A refusal for the quota (QUOTA_CODES) mid-run: goes on later too. */
+  stopped(error) {
+    const at = Number(error.args[0]);
+    if (QUOTA_CODES.includes(error.code) && Number.isFinite(at))
+      this.schedule(at);
+  }
+  schedule(at) {
+    clearTimeout(this.timer);
+    this.timer = setTimeout(
+      () => this.resume(),
+      Math.max(1e3, at - this.now() + 2e3)
+    );
+  }
+  stop() {
+    clearTimeout(this.timer);
+  }
+};
+function pauseText(t, language, code, at, paused) {
+  let time2;
+  try {
+    time2 = new Date(at).toLocaleTimeString(language, {
+      hour: "2-digit",
+      minute: "2-digit"
+    });
+  } catch {
+    time2 = new Date(at).toISOString().slice(11, 16);
+  }
+  const n = (v) => {
+    try {
+      return v.toLocaleString(language);
+    } catch {
+      return String(v);
+    }
+  };
+  if (code === "serviceBlocked") return t("quotaBlocked", time2);
+  return paused ? t("quotaPaused", n(paused[0]), n(paused[1]), time2) : t("quotaWait", time2);
+}
+
 // development/cloud-sync/src/connection.ts
-async function testDraft(config, credentials, fetch2, signal) {
-  const store = new RemoteStore(config, credentials, fetch2);
+async function testDraft(config, credentials, fetch2, signal, budget) {
+  const store = new RemoteStore(config, credentials, fetch2, void 0, {
+    budget
+  });
   if (config.layout === "plain") {
     if (!await store.has(PLAIN_STATE) && (await store.has(HEAD) || await store.has(ENCRYPTED_HEAD)))
       throw new SyncError("remoteHoldsChunks");
@@ -3996,6 +4392,18 @@ async function testDraft(config, credentials, fetch2, signal) {
       signal
     }) : await openPlainStore(store)
   );
+}
+async function testTyped(o) {
+  if (!o.root) throw new SyncError("noFolder");
+  const config = normalizeConfig(
+    withConnection(o.saved, o.draft.config),
+    o.settings.device
+  );
+  o.settings.check(config);
+  const keys = await o.settings.resolve(o.root, config, o.draft.credentials);
+  const budget = await o.quota.of(config, keys.account);
+  o.quota.check(budget);
+  await testDraft(config, keys, o.fetch, o.signal, budget);
 }
 async function recoverLock(store, {
   language,
@@ -4046,6 +4454,11 @@ var Controller = class {
     /** A service said it is busy (503) and the sync gave up: automatic
      *  syncs wait till then, so they don't keep it busy. */
     __publicField(this, "busyUntil", 0);
+    /** Nutstore's quota: syncs paused near it go on when it frees. */
+    __publicField(this, "quota");
+    __publicField(this, "budget");
+    /** The status while the quota holds syncs back (quota.ts). */
+    __publicField(this, "waitLine", (code, at) => pauseText(this.t, this.api.env.language, code, at, this.budget?.paused));
     __publicField(this, "disposed", false);
     __publicField(this, "state", {
       root: null,
@@ -4062,6 +4475,9 @@ var Controller = class {
     __publicField(this, "blocked", (root) => blockedHere(this.settings.device, root, this.api.env.apiVersion));
     __publicField(this, "page", (name) => this.ctx.plugin.readText(name));
     this.settings = new Settings(ctx, api.env.platform, api.env.appVersion);
+    this.quota = new QuotaPauses(ctx.storage.global, () => {
+      void this.sync(false, 0, true);
+    });
   }
   send(view, message) {
     void view.postMessage(message).catch(() => this.views.delete(view));
@@ -4073,13 +4489,21 @@ var Controller = class {
     this.bar?.show();
   }
   message(key, error = false, ...args) {
-    this.state.message = this.t(key, ...args);
+    this.show(this.t(key, ...args), error);
+  }
+  show(text, error = false) {
+    this.state.message = text;
     this.state.error = error;
     this.broadcast();
   }
   fail(error) {
     const e = error instanceof SyncError ? error : new SyncError("unknownError");
     this.stopped = e;
+    if (QUOTA_CODES.includes(e.code)) {
+      this.quota.stopped(e);
+      this.show(this.waitLine(e.code, Number(e.args[0])));
+      return e.code;
+    }
     if (e.code === "cancelled" && this.lifecycle?.away)
       this.message("pausedAway");
     else this.message(e.code, true, ...e.args);
@@ -4090,8 +4514,8 @@ var Controller = class {
   }
   /** A sync; one stopped before deleting many files from the cloud asks
    *  the person, and runs again with what they agreed to. */
-  async sync(byHand = true, allowDeletions = 0) {
-    if (!byHand && Date.now() < this.busyUntil) {
+  async sync(byHand = true, allowDeletions = 0, resumed = false) {
+    if (!byHand && !resumed && Date.now() < this.busyUntil) {
       this.pacer.finished();
       return "serviceBusy";
     }
@@ -4120,13 +4544,17 @@ var Controller = class {
     const config = root ? await this.settings.load(root) : { ...defaults };
     let configured = false;
     let account;
+    let waiting;
     if (root)
       try {
-        account = masked(
-          (await this.settings.credentials(root, config)).account
-        );
+        const raw = (await this.settings.credentials(root, config)).account;
+        account = masked(raw);
         await this.settings.password(root, config);
         configured = true;
+        this.budget = await this.quota.of(config, raw);
+        const at = this.budget?.waitUntil();
+        if (at) waiting = this.waitLine("requestBudget", at);
+        if (at) this.quota.schedule(at);
       } catch {
       }
     this.state = {
@@ -4134,9 +4562,7 @@ var Controller = class {
       config,
       configured,
       busy: this.state.busy,
-      message: this.t(
-        !root ? "noFolder" : configured ? "ready" : "notConfigured"
-      ),
+      message: waiting ?? this.t(!root ? "noFolder" : configured ? "ready" : "notConfigured"),
       error: false,
       progress: null,
       account: configured ? account : void 0,
@@ -4191,48 +4617,32 @@ var Controller = class {
     if (blocked) throw new SyncError(blocked);
     const config = await this.settings.load(root);
     const credentials = await this.settings.credentials(root, config);
+    const budget = await this.quota.of(config, credentials.account);
+    this.budget = budget;
+    this.quota.check(budget);
     const store = new RemoteStore(
       config,
       credentials,
       this.api.net.fetch,
       void 0,
-      { log: this.log }
+      { log: this.log, budget }
     );
     store.onWait = (seconds) => this.message("waiting", false, Math.ceil(seconds));
-    return { root, config, store };
+    return { root, config, store, budget };
   }
   /** The remote folder, opened plain or encrypted as the folder is set up. */
-  async open(root, config, store, { test = false, quiet = false } = {}) {
-    const key = await this.settings.baseKey(root, config);
-    const pin = await this.ctx.storage.global.get(`vault:${key}`);
-    if (pin != null && (typeof pin !== "string" || !/^[a-f0-9]{64}$/.test(pin)))
-      throw new SyncError("invalidBase");
-    let opened;
-    if (config.layout === "plain") {
-      const plain = new PlainStore(store);
-      if (test || !this.tested.has(key))
-        await testConnection(plain, `${PLAIN_DIR}/probes`);
-      this.tested.add(key);
-      checkAbort(this.abort?.signal);
-      return { key, opened: plain, plain };
-    }
-    if (config.encrypt) {
-      if (!quiet) this.message("unlockingEncryption");
-      const encrypted = await openEncryptedStore(
-        store,
-        await this.settings.password(root, config),
-        {
-          pin,
-          signal: this.abort?.signal
-        }
-      );
-      await this.ctx.storage.global.set(`vault:${key}`, encrypted.fingerprint);
-      opened = encrypted;
-    } else opened = await openPlainStore(store);
-    if (test || !this.tested.has(key)) await testConnection(opened);
-    this.tested.add(key);
-    checkAbort(this.abort?.signal);
-    return { key, opened, plain: void 0 };
+  open(root, config, store, { test = false, quiet = false } = {}) {
+    return openRemote({
+      ctx: this.ctx,
+      settings: this.settings,
+      tested: this.tested,
+      root,
+      config,
+      store,
+      test,
+      signal: this.abort?.signal,
+      unlocking: () => quiet || this.message("unlockingEncryption")
+    });
   }
   get phone() {
     return this.settings.device.phone;
@@ -4256,23 +4666,19 @@ var Controller = class {
     this.message(kind === "sync" ? "scanning" : "testing");
     try {
       if (draft) {
-        const root2 = this.state.root;
-        if (!root2) throw new SyncError("noFolder");
-        const config2 = normalizeConfig(
-          withConnection(this.saved(), draft.config),
-          this.settings.device
-        );
-        this.settings.check(config2);
-        const keys = await this.settings.resolve(
-          root2,
-          config2,
-          draft.credentials
-        );
-        await testDraft(config2, keys, this.api.net.fetch, this.abort?.signal);
+        await testTyped({
+          settings: this.settings,
+          quota: this.quota,
+          root: this.state.root,
+          saved: this.saved(),
+          draft,
+          fetch: this.api.net.fetch,
+          signal: this.abort?.signal
+        });
         this.message("tested");
         return null;
       }
-      const { root, config, store } = await this.store();
+      const { root, config, store, budget } = await this.store();
       if (kind === "unlock") {
         const said = await recoverLock(store, {
           language: this.api.env.language,
@@ -4313,6 +4719,7 @@ var Controller = class {
         signal: this.abort.signal,
         device: await deviceName(this.ctx, this.api),
         allowDeletions,
+        stop: budget && (() => budget.low()),
         progress: fewPerSecond((phase, current, total) => {
           this.state.progress = total ? current / total : null;
           this.message(phase, false, current, total);
@@ -4328,6 +4735,7 @@ var Controller = class {
       };
       const result = plain ? await runPlain(run, plain) : await runChunks(run, opened, restore);
       result.tooLarge = [...this.workspace.large].sort();
+      await this.quota.finished(budget, result);
       const at = (/* @__PURE__ */ new Date()).toISOString();
       await this.ctx.storage.global.set(`last:${key}`, { at, result });
       if (await this.api.files.root() !== root) {
@@ -4337,7 +4745,9 @@ var Controller = class {
       this.state.result = result;
       this.state.lastRun = at;
       const done = doneText(result, this.t);
-      if (done) this.message("done", false, done);
+      if (result.paused)
+        this.show(this.waitLine("requestBudget", budget.resumeAt()));
+      else if (done) this.message("done", false, done);
       else this.message("unchanged");
       return null;
     } catch (error) {
@@ -4425,6 +4835,7 @@ var Controller = class {
   }
   stop() {
     this.disposed = true;
+    this.quota.stop();
     this.pacer.stop();
     this.abort?.abort();
     this.bar?.stop();

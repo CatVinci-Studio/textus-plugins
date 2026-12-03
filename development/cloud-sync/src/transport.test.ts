@@ -431,10 +431,11 @@ describe("storage protocols over HTTP", () => {
 
   // README's request table: each sync as the plugin runs it, with a new store.
   it.each([
-    ["s3", [3, 18, 20]],
-    // A lock taken by MOVE leaves no file to delete (0.12: one DELETE less).
-    ["webdav", [3, 19, 21]],
-    ["nutstore", [3, 19, 21]],
+    ["s3", [3, 15, 16]],
+    // A lock taken by MOVE leaves no file to delete; a check of the lock a
+    // moment ago stands (0.12).
+    ["webdav", [3, 16, 17]],
+    ["nutstore", [3, 16, 17]],
   ] as const)("counts %s requests per sync", async (provider, expected) => {
     mode = "normal";
     const prefix = `notes/${crypto.randomUUID()}`;
@@ -458,7 +459,7 @@ describe("storage protocols over HTTP", () => {
         (r, i) =>
           !(
             ["MKCOL", "PROPFIND"].includes(r.method) &&
-            /\/blocks\/[0-9a-f]{2}\/?$/.test(r.path)
+            /\/blocks\/([0-9a-f]{2}\/?)?$/.test(r.path)
           ) &&
           !(
             r.method === "PUT" &&

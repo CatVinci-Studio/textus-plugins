@@ -91,7 +91,7 @@ it("connects to Nutstore as plain files, syncs, and copies a request log without
   };
   const global = new Map<string, unknown>(),
     secrets = new Map<string, string>();
-  await activate({
+  const ctx = {
     subscriptions: [],
     storage: {
       global: {
@@ -107,7 +107,8 @@ it("connects to Nutstore as plain files, syncs, and copies a request log without
     },
     log: { warn() {} },
     plugin: { version: "0.12.0", readText: async () => "<body></body>" },
-  } as unknown as Textus.PluginContext);
+  } as unknown as Textus.PluginContext;
+  await activate(ctx);
   await resolve!(view);
   const states = () => posted.filter((m) => m.type === "state");
   page!({ type: "requestLog", on: true });
@@ -146,4 +147,20 @@ it("connects to Nutstore as plain files, syncs, and copies a request log without
   expect(log).not.toMatch(
     /日记|坚果云|Textus\/|reader|app-password|Authorization/,
   );
+  // Its requests were counted for the account, kept for after a restart.
+  const kept = [...global.keys()].find((k) => k.startsWith("budget:"))!;
+  const counted = (global.get(kept) as { times: number[] }).times.length;
+  expect(counted).toBeGreaterThan(5);
+  // Spent (another run, earlier): Sync now says when it goes on, as a
+  // status, not an error, and sends nothing.
+  global.set(kept, { times: Array(500).fill(Date.now()) });
+  deactivate();
+  posted.length = 0;
+  await activate(ctx);
+  await resolve!(view);
+  const sent = dav.log.length;
+  page!({ type: "sync" });
+  await until(() => /^quotaWait /.test(states().at(-1)?.message ?? ""));
+  expect(states().at(-1)!.error).toBe(false);
+  expect(dav.log.length).toBe(sent);
 }, 30_000);

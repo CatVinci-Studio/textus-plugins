@@ -39,7 +39,8 @@ it("counts the S3 requests of an idle sync, a saved edit and a deletion", async 
   };
   expect(await measure()).toBe(3);
   a.files.set("a.md", bytes("edited"));
-  expect(await measure()).toBe(18);
+  // 0.12: a check of the lock a moment ago stands (lock.ts): 3 fewer.
+  expect(await measure()).toBe(15);
   a.files.delete("b.md");
-  expect(await measure()).toBe(20);
+  expect(await measure()).toBe(16);
 });

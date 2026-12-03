@@ -1,4 +1,5 @@
 import { hash } from "./content";
+import { FolderMap, listFolder, parentOf, tagOf } from "./folders";
 import { providers, relativePath } from "./config";
 import {
   Requester,
@@ -20,6 +21,7 @@ import {
 } from "./model";
 
 export type { Fetch } from "./http";
+export { tagOf } from "./folders";
 
 /** A file in the cloud as a listing or an answer describes it: its size,
  *  and a tag that changes when its content does (its ETag, else its size
@@ -31,20 +33,13 @@ export interface Stat {
 
 export type StoreOptions = Omit<RequesterOptions, "root">;
 
-/** The tag of an answer's headers, as a listing's would be. */
-export function tagOf(
-  etag: string | undefined,
-  size: number,
-  modified: string | undefined,
-): string {
-  const e = etag?.trim().replace(/^W\//, "").replace(/^"|"$/g, "");
-  if (e) return e;
-  return modified ? `${size}@${Date.parse(modified) || modified}` : "";
-}
-
 /** One service: the keys of a remote folder as requests. */
 export class RemoteStore implements ObjectStore {
   private dirs = new Map<string, Promise<void>>();
+  /** What this run knows of the folders there (WebDAV). */
+  readonly folders = new FolderMap();
+  private making = new Map<string, Promise<boolean>>();
+  private learning = new Map<string, Promise<unknown>>();
   readonly http: Requester;
   readonly dav: boolean;
   constructor(
@@ -173,19 +168,70 @@ export class RemoteStore implements ObjectStore {
   async put(key: string, bytes: Uint8Array): Promise<void> {
     await this.putTagged(key, bytes);
   }
-  /** A PUT, its folders made when it says one is missing; the new tag
-   *  when the answer names it. */
+  /** A PUT, its folders made first when they are known to be missing,
+   *  else when it says one is; the new tag when the answer names it. */
   async putTagged(key: string, bytes: Uint8Array): Promise<string> {
     const url = this.target(key);
-    // Its folders are mostly there: made only when the PUT says one isn't.
+    const dir = parentOf(key);
+    if (this.dav && this.folders.has(dir) === false)
+      await this.makeFolders(key);
     let res = await this.request("PUT", url, bytes);
     if (this.dav && [404, 409].includes(res.status)) {
-      await this.parents(key);
+      // A listing above tells which folders to make, here and for the
+      // files after it (Textus's v1/blocks/xx/ - 256 of them); up till
+      // one is there.
+      for (let above = dir; above;) {
+        above = parentOf(above);
+        if (this.folders.known(above)) break;
+        let learnt = this.learning.get(above);
+        if (!learnt) {
+          learnt = listFolder(this, above).catch(() => null);
+          this.learning.set(above, learnt);
+        }
+        if (await learnt) break;
+      }
+      await this.makeFolders(key);
       res = await this.request("PUT", url, bytes);
     }
     require(res);
+    if (this.dav) this.folders.there(dir);
     const etag = res.headers["etag"];
     return etag ? tagOf(etag, bytes.length, undefined) : "";
+  }
+  /** The folders `key` goes in: from the top down where what is there is
+   *  known (one MKCOL each), else from the deepest up (parents). */
+  async makeFolders(key: string) {
+    const parts = ["", ...parentOf(key).split("/").filter(Boolean)];
+    const dirOf = (i: number) => parts.slice(1, i + 1).join("/");
+    let i = parts.length - 1;
+    while (i >= 0 && this.folders.has(dirOf(i)) !== true) i--;
+    // None known there: from the first known missing, if one is.
+    if (i < 0) {
+      i = parts.findIndex((_, j) => this.folders.has(dirOf(j)) === false) - 1;
+      if (i < -1) return this.parents(key);
+    }
+    for (let j = i + 1; j < parts.length; j++) {
+      const dir = dirOf(j);
+      let made = this.making.get(dir);
+      if (!made) {
+        made = this.mkcol(dir, this.folders.has(dir) === false);
+        this.making.set(dir, made);
+        made.then((ok) => ok || this.making.delete(dir)).catch(() => {});
+      }
+      if (!(await made)) return this.parents(key);
+    }
+  }
+  private async mkcol(dir: string, missing: boolean): Promise<boolean> {
+    const res = await this.request(
+      "MKCOL",
+      dir ? `${this.folderUrl()}${encodePath(dir)}/` : this.folderUrl(),
+    );
+    if ([401, 403, 429, 503, 507].includes(res.status)) require(res);
+    if ((res.status >= 200 && res.status < 300) || res.status === 405) {
+      this.folders.there(dir, missing && res.status !== 405);
+      return true;
+    }
+    return false;
   }
   async create(key: string, bytes: Uint8Array): Promise<boolean> {
     if (!this.dav) {

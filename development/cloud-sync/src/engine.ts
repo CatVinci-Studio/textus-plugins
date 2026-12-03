@@ -51,6 +51,10 @@ export interface Options {
   lockNote?: LockNote;
   /** Deletions from the cloud the person agreed to (checkDeletions). */
   allowDeletions?: number;
+  /** True when the service's request budget is nearly spent (budget.ts):
+   *  no more transfers start, what is done is published, the result says
+   *  how far it got (Result.paused). */
+  stop?: () => boolean;
 }
 
 export async function download(
@@ -276,6 +280,7 @@ export async function synchronize(options: Options): Promise<Result> {
       for (ahead = Math.max(ahead, from); ahead < actions.length; ahead++) {
         const { path, kind } = actions[ahead];
         if (done.has(path) || !TRANSFERS.has(kind)) continue;
+        if (options.stop?.()) return;
         // One that may send too takes its own slot in its turn: nothing
         // fetched after it may hold one meanwhile.
         if (kind !== "download" || files[path]) return;
@@ -302,6 +307,10 @@ export async function synchronize(options: Options): Promise<Result> {
     // Done is what has finished: uploads still sending don't count yet.
     let reached = 0,
       sending = 0;
+    // Paused: how many files are in step of all of them.
+    let left = actions.filter(
+      (a) => TRANSFERS.has(a.kind) && !done.has(a.path),
+    ).length;
     const report = () =>
       progress("transferring", reached - sending, actions.length);
     for (let i = 0; i < actions.length; i++) {
@@ -314,6 +323,13 @@ export async function synchronize(options: Options): Promise<Result> {
       const l = files[path],
         r = remote.files[path];
       if (done.has(path)) continue;
+      if (TRANSFERS.has(kind)) {
+        if (options.stop?.() && !fetching.has(path)) {
+          result.paused = [actions.length - left, actions.length];
+          break;
+        }
+        left--;
+      }
       if (kind === "equal") {
         base.files[path] = l.hash;
         result.unchanged++;
@@ -411,7 +427,7 @@ export async function synchronize(options: Options): Promise<Result> {
         }
       });
     }
-    reached = actions.length;
+    reached = result.paused ? reached : actions.length;
     await pool.drain();
     checkAbort(signal);
     await local.check();
@@ -430,11 +446,16 @@ export async function synchronize(options: Options): Promise<Result> {
       keep: options.keep,
       onKeep: options.onKeep,
       cleanupDue: options.cleanupDue ?? false,
-      ownLock,
+      ownLock: () => lock.check(true),
     });
     await blocks.done();
     // Left to do (a file open, changed meanwhile): next time runs in full.
-    if (!result.deferred.length && !result.notTrashed.length && next.revision)
+    if (
+      !result.deferred.length &&
+      !result.notTrashed.length &&
+      !result.paused &&
+      next.revision
+    )
       base.revision = next.revision;
     await options.saveBase(base);
     completed = true;

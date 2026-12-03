@@ -52,7 +52,7 @@ iPhone, iPad, Android 휴대폰(Textus 1.4.7 이상)에서는 폴더를 열 때,
 
 ## Nutstore
 
-Nutstore는 계정마다 요청 수를 셉니다(무료 계정은 30분에 600번, 유료는 1,500번). 그 수에 한참 못 미쳐도 요청이 몰리면 한동안 HTTP 503으로 답합니다. 클라우드 동기화는 Nutstore에 요청을 한 번에 하나씩, 200ms 간격으로 보냅니다. Nutstore의 Obsidian 플러그인과 같은 방식입니다. 그래도 503이 오면 동기화는 1분 기다렸다가(상태에 표시됩니다) 다시 시도하고, 그래도 안 되면 멈춥니다. 자동 동기화는 5분 뒤에, **지금 동기화**는 바로 다시 시도합니다.
+Nutstore는 계정마다 요청 수를 셉니다. 무료 계정은 30분에 600번(유료는 1,500번)입니다. 그 뒤의 요청은 30분이 지날 때까지 모두 거부됩니다(HTTP 503, `BlockedTemporarily`). 클라우드 동기화는 이 기기에서 계정별로 자기 요청을 세어 550번 아래로 유지합니다. 그 수에 가까워지면 새 전송을 시작하지 않고, 끝낸 것을 기록해 상태에 알립니다(예: "파일 1,300개 중 420개 동기화됨, 14:35에 계속합니다"). 30분 창이 비면 다시 시작한 뒤에도 저절로 이어집니다. 그동안 **지금 동기화**를 누르면 실패 대신 언제 이어지는지 보여 줍니다. 그래서 큰 첫 동기화는 30분마다 약 500개 파일씩 진행됩니다. 그래도 Nutstore가 계정을 막으면(다른 기기나 앱이 한도를 다 쓴 경우) 클라우드 동기화는 바로 멈추고 30분을 기다린 뒤 이어 갑니다. 바뀐 파일 하나에 요청이 약 1개, 목록을 읽는 폴더 하나에 1개 듭니다. 요청은 한 번에 하나씩, 200ms 간격으로 보냅니다.
 
 **복구 › 요청 로그**는 이 기기가 보내는 각 요청의 종류, 경로 형태(`<folder>/<name>/<name>.md`), 응답, 걸린 시간을 기록합니다. 계정, 키, 파일 이름, 내용은 담지 않습니다. 켜고 동기화한 뒤 **요청 로그 복사**를 눌러 버그 신고에 붙여 넣으세요.
 
@@ -178,14 +178,14 @@ SHA-256 해시와 마지막으로 성공한 동기화를 보고 어느 쪽이 �
 | 동기화                            | S3  | WebDAV / Nutstore |
 | --------------------------------- | --- | ----------------- |
 | 바뀐 것 없음                      | 3   | 3                 |
-| 편집한 문서 하나(2 MiB 블록 하나) | 18  | 19                |
-| 삭제한 파일 하나                  | 20  | 21                |
+| 편집한 문서 하나(2 MiB 블록 하나) | 15  | 16                |
+| 삭제한 파일 하나                  | 16  | 17                |
 
 양쪽 모두 바뀐 것이 없으면 동기화는 폴더의 현재 리비전만 읽고 잠금을 걸지
 않습니다. 바뀐 블록이 하나 늘 때마다 요청이 1개 늘어납니다. 블록은 있는지
 먼저 묻거나 다시 읽어 보지 않고 한 번만 보냅니다(블록 이름은 내용으로 정해지고,
 다운로드할 때마다 블록을 하나하나 확인합니다). WebDAV에서 아직 없는 폴더에
-블록을 넣으면 거절된 업로드와 폴더 만들기로 2개가 더 들고, 잠금을 거는 데는
+블록을 넣으면 폴더 만들기로 1개가 더 들고(동기화마다 한 번은 위 폴더 목록도 읽습니다), 잠금을 거는 데는
 업로드 하나와 `MOVE` 하나가 듭니다. 저장 뒤의 동기화는 저장이 끝나기를(5초)
 기다린 다음 **동기화 지연**(없음에서 10분)만큼 더 기다립니다. Nutstore는 계정당
 요청 수를 제한하므로 새 Nutstore 연결은 3분, S3와 WebDAV는 0입니다. 서버가
@@ -332,7 +332,7 @@ Go 소스나 PostgreSQL 백업 형식은 복사하지 않았습니다.
 
 ## 변경 내역
 
-- **0.12.0** - Nutstore works again: its HTTP 503 was its answer to a burst of requests, not a refused request, so Cloud Sync now sends Nutstore one request at a time, 200 ms apart, as Nutstore's own plugin does, waits a minute after a 503, and says so instead of "HTTP 503". **Plain files**, the new default for WebDAV and Nutstore connections, keeps the cloud folder as your files and folders, readable in Nutstore's web app and any other app; edits made there sync back, and a sync with nothing changed costs one listing. It has no end-to-end encryption or Cloud History. Existing connections keep their format; nothing is converted. **Recovery › Request log** records the requests a device sends (no names, keys or content) to copy into a bug report. A lock taken on WebDAV costs one request less.
+- **0.12.0** - Nutstore works again: its HTTP 503 meant the account's quota (600 requests in 30 minutes) was spent, as a test on a real account showed. Cloud Sync now counts its requests per account and pauses before the quota, then goes on by itself when the half hour frees ("synced 420 of 1,300 files, continuing at 14:35"), so a big first sync proceeds in steps instead of failing; a block that comes anyway stops every request at once and is waited out. Syncs send about half the requests: about one per changed file plus one per folder (a first sync of 300 plain files: 321 instead of 628), one request at a time, 200 ms apart. **Plain files**, the new default for WebDAV and Nutstore connections, keeps the cloud folder as your files and folders, readable in Nutstore's web app and any other app; edits made there sync back, and a sync with nothing changed costs one listing. It has no end-to-end encryption or Cloud History. Existing connections keep their format; nothing is converted. **Recovery › Request log** records the requests a device sends (no names, keys or content) to copy into a bug report. A lock taken on WebDAV costs one request less.
 - **0.11.0** - A WebDAV or S3-compatible server can have a plain `http://` address, such as a NAS at home: a line under the address warns that the password and files then travel unencrypted. An `http://` address is never changed to `https://`, and a redirect from `https://` to `http://` is refused. `http://` addresses need Textus 1.4.9 or newer; an older Textus refuses them with a message, and `https://` addresses work as before.
 - **0.10.0** - On iPhone, iPad and Android phones (Textus 1.4.7 or later): it syncs when the folder opens, when you come back to Textus and after you save, never in the background. **Copy Setup Code** carries a connection to another device without its account, keys or password. Disconnecting forgets the folder's sync record too, so connecting again starts with a first sync, which deletes nothing.
 - **0.8.1** - A file over 128 MiB no longer stops the whole sync: it stays where it is on every device and is listed under the status. A conflict copy opens from the page with a click. Ready for phones, not offered there yet: a sync when a folder opens and when you come back to Textus, none in the background; settings that survive an iPhone update; a smaller largest file and fewer transfers at once; deleted files kept in "Sync trash/" where there is no system Trash.

@@ -5,7 +5,7 @@ import { checkDeletions, checkScanned } from "./guard";
 import { RemoteLock, type LockNote } from "./lock";
 import { conflictPath, decide, plan, type Action } from "./planner";
 import { Pool } from "./pool";
-import type { PlainRemote } from "./plain-remote";
+import type { Listing, PlainRemote } from "./plain-remote";
 import {
   encodeState,
   parsePlainState,
@@ -38,6 +38,10 @@ export interface PlainOptions {
   lockNote?: LockNote;
   /** Deletions from the cloud the person agreed to (checkDeletions). */
   allowDeletions?: number;
+  /** True when the service's request budget is nearly spent (budget.ts):
+   *  no more transfers start, what is done is recorded, the result says
+   *  how far it got (Result.paused). */
+  stop?: () => boolean;
 }
 
 const entry = (hashed: string, size: number): Entry => ({
@@ -68,8 +72,12 @@ export async function syncPlain(o: PlainOptions): Promise<Result> {
   checkScanned(files, { format: FORMAT, files: hashes(o.base.files) }, local);
   checkAbort(signal);
   // Nothing changed on either side: one listing, no lock, nothing written.
-  const look = await survey(o, files, lastSynced, {});
+  // Changed here, a sync is sure: the lock first, then the one listing.
+  const look = changedHere(o, files, lastSynced)
+    ? null
+    : await survey(o, files, lastSynced, {});
   if (
+    look &&
     Object.keys(lastSynced).length &&
     !look.unknown.size &&
     Object.keys(look.base).length === Object.keys(o.base.files).length &&
@@ -104,8 +112,12 @@ export async function syncPlain(o: PlainOptions): Promise<Result> {
         throw new SyncError("remoteHoldsChunks");
     }
     const state = parsePlainState(rawState)?.files ?? {};
+    // Nothing changed here: the listing before the lock stands. A file
+    // changed there since is one this run doesn't act on, and its tag,
+    // older than the cloud's, has it read next time; one it fetches comes
+    // with its own tag.
     const { listing, stats, base, parked, unknown, remoteFiles, actions } =
-      await survey(o, files, lastSynced, state);
+      await survey(o, files, lastSynced, state, look?.listing);
     const result: Result = {
       uploaded: 0,
       downloaded: 0,
@@ -121,8 +133,13 @@ export async function syncPlain(o: PlainOptions): Promise<Result> {
     if (Object.keys(parked).length) finishedSoFar.parked = parked;
     if (!rawState) finishedSoFar.unfinished = true;
     const deleted = new Set<string>();
-    const record = (path: string, hashed: string, tag: string) => {
+    /** Written without a tag in the answer: their folders are listed
+     *  once at the end instead of each file asked after (by its size). */
+    const untagged = new Map<string, number>();
+    const record = (path: string, hashed: string, tag: string, size = -1) => {
       next[path] = { hash: hashed, tag };
+      if (!tag && size >= 0) untagged.set(path, size);
+      else untagged.delete(path);
     };
     const done = new Set<string>();
 
@@ -137,8 +154,7 @@ export async function syncPlain(o: PlainOptions): Promise<Result> {
       checkAbort(signal);
       if (!(await remote.rename(from, a.path))) continue;
       gone.delete(files[a.path].hash);
-      const stat = await remote.stat(a.path);
-      record(a.path, files[a.path].hash, stat?.tag ?? "");
+      record(a.path, files[a.path].hash, "", files[a.path].size);
       delete next[from];
       deleted.add(from);
       done.add(from).add(a.path);
@@ -153,7 +169,7 @@ export async function syncPlain(o: PlainOptions): Promise<Result> {
         return;
       }
       const stat = await remote.write(path, current);
-      record(path, l.hash, stat?.tag ?? "");
+      record(path, l.hash, stat?.tag ?? "", current.length);
       result.uploaded++;
     };
     // The cloud's version kept beside: "Sync conflicts/…", here and there.
@@ -174,7 +190,7 @@ export async function syncPlain(o: PlainOptions): Promise<Result> {
             : (await local.apply(target, bytes, null)) === true)
         ) {
           const stat = await remote.write(target, bytes);
-          record(target, hashed, stat?.tag ?? "");
+          record(target, hashed, stat?.tag ?? "", bytes.length);
           result.conflicts.push(target);
           return;
         }
@@ -242,6 +258,10 @@ export async function syncPlain(o: PlainOptions): Promise<Result> {
 
     let finished = 0;
     const report = () => progress("transferring", finished, actions.length);
+    // Paused: how many files are in step of all of them.
+    let left = actions.filter(
+      (a) => a.kind !== "equal" && a.kind !== "forget" && !done.has(a.path),
+    ).length;
     for (const { path, kind } of actions) {
       checkAbort(signal);
       await local.check();
@@ -251,6 +271,13 @@ export async function syncPlain(o: PlainOptions): Promise<Result> {
         continue;
       }
       const l = files[path];
+      if (kind !== "equal" && kind !== "forget") {
+        if (o.stop?.()) {
+          result.paused = [actions.length - left, actions.length];
+          break;
+        }
+        left--;
+      }
       if (kind === "equal") {
         record(path, l.hash, stats.get(path)!.tag);
         result.unchanged++;
@@ -287,8 +314,12 @@ export async function syncPlain(o: PlainOptions): Promise<Result> {
     checkAbort(signal);
     await local.check();
     progress("publishing", actions.length, actions.length);
+    for (const [path, stat] of await remote.tagsOf([...untagged.keys()]))
+      if (stat.size === untagged.get(path) && next[path])
+        next[path] = { ...next[path], tag: stat.tag };
     const added = Object.keys(next).filter((p) => !listing.files.has(p));
-    await removeEmptied(remote, listing.entries, deleted, added);
+    if (!result.paused)
+      await removeEmptied(remote, listing.entries, deleted, added);
     // The folder's record: what each tag stands for, this run's included.
     const nextState: Record<string, Known> = {};
     for (const [path, stat] of listing.files) {
@@ -325,18 +356,35 @@ export async function syncPlain(o: PlainOptions): Promise<Result> {
   }
 }
 
+/** Whether a file here differs from the last sync (or none was finished):
+ *  the run will take the lock whatever the cloud holds. */
+function changedHere(
+  o: PlainOptions,
+  files: Record<string, Entry>,
+  lastSynced: Record<string, Known>,
+): boolean {
+  if (!Object.keys(lastSynced).length || o.base.unfinished) return true;
+  const { local } = o;
+  for (const path in files)
+    if (local.wants(path) && o.base.files[path]?.hash !== files[path].hash)
+      return true;
+  for (const path in o.base.files)
+    if (local.wants(path) && !(path in files)) return true;
+  return false;
+}
+
 /** The folder as it is now, both sides, and what to do about each file. */
 async function survey(
   o: PlainOptions,
   files: Record<string, Entry>,
   lastSynced: Record<string, Known>,
   state: Record<string, Known>,
+  listed?: Listing,
 ) {
   const { local, remote, signal } = o;
-  const listing = await remote.list(
-    (dir) => local.enters?.(dir) ?? descend(dir),
-    signal,
-  );
+  const listing =
+    listed ??
+    (await remote.list((dir) => local.enters?.(dir) ?? descend(dir), signal));
   const sizes: Record<string, Entry> = {};
   for (const [path, stat] of listing.files)
     if (inScope(path)) sizes[path] = entry("", stat.size);

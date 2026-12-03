@@ -25,6 +25,8 @@ export const lockNoteIn = (
   save: (note) => storage.set(`lock:${key}`, note),
 });
 
+/** How long a check of the lock stands for. */
+const CHECKED_MS = 5_000;
 /** How often a running sync renews its note. */
 export const RENEW_MS = 10_000;
 /** A note not renewed for this long is a run that ended without letting go;
@@ -98,16 +100,22 @@ export class RemoteLock {
     await this.store.remove(this.key);
     return true;
   }
-  /** Throws unless the remote lock is still this run's. */
-  async check() {
+  private checkedAt = -Infinity;
+  /** Throws unless the remote lock is still this run's. `recent`: a check
+   *  a moment ago stands (only a person's Unlock elsewhere takes the lock,
+   *  and a request saved counts on a service with a quota - Nutstore). */
+  async check(recent = false) {
+    if (recent && Date.now() - this.checkedAt < CHECKED_MS) return;
+    this.checkedAt = -Infinity;
     if (!same(await this.store.get(this.key), this.bytes()))
       throw new SyncError("lockLost");
+    this.checkedAt = Date.now();
   }
   /** Removed only while it is still this run's; the note stays when that
    *  fails, so the next run takes it back. */
   async release() {
     clearInterval(this.renew);
-    await this.check();
+    await this.check(true);
     await this.store.remove(this.key);
     await this.note?.save(null);
   }

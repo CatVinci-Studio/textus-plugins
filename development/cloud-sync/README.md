@@ -26,9 +26,17 @@ Cloud Sync's encryption, transport, synchronization and local-file tests.
 Where things live in `src/`:
 
 - `http.ts` sends every request: signing, the per-provider pace from
-  `config.ts` (`providers[p].pace`: Nutstore one at a time, 200 ms apart,
-  a minute's wait on 503), `serviceBusy`/`rateLimited`, and notes for the
-  request log (`request-log.ts`, path shapes only).
+  `config.ts` (`providers[p].pace`: Nutstore one at a time, 200 ms apart),
+  `serviceBusy`/`rateLimited`, the request budget (`budget.ts`, for a
+  provider with `quota`: Nutstore's 600 per half hour, kept under 550 per
+  account; a `BlockedTemporarily` 503 stops the run at once), and notes for
+  the request log (`request-log.ts`, path shapes only). `quota.ts` keeps the
+  budgets in plugin storage, pauses a sync near the quota (`stop`, giving
+  `Result.paused`) and resumes it when the window frees.
+- `folders.ts` keeps what a run knows of the WebDAV folder tree
+  (`FolderMap`), so MKCOLs go top-down before a PUT instead of after its
+  409, and lists one folder (`listFolder`); `plain-remote.ts` reads tags per
+  folder (`tagsOf`) rather than per file.
 - `transport.ts` is the object store over it (`RemoteStore`: get, put,
   create-if-absent, remove) used by Textus format; `plain-remote.ts`
   (`PlainStore`) lists, writes and moves files as they are, with

@@ -1,12 +1,7 @@
 import { providers } from "./config";
-import { encodePath, require } from "./http";
-import {
-  PROPFIND_BODY,
-  nextLink,
-  parseMultistatus,
-  parseObjectList,
-  type Listed,
-} from "./listing";
+import { require } from "./http";
+import { PROPFIND_BODY, parseMultistatus, parseObjectList } from "./listing";
+import { listFolder, parentOf, statOf } from "./folders";
 import { RemoteStore, tagOf, type Stat } from "./transport";
 import {
   MAX_FILES,
@@ -38,6 +33,9 @@ export interface PlainRemote extends ObjectStore {
   /** Written whole: never seen half written where the service allows
    *  (safeWrite). Its new stat, or null where the service doesn't say. */
   write(path: string, bytes: Uint8Array): Promise<Stat | null>;
+  /** Each path's stat where the service has it: one listing per folder
+   *  (WebDAV), not one request per file. */
+  tagsOf(paths: string[]): Promise<Map<string, Stat>>;
   /** Moved within the folder; false when `to` is taken or `from` gone. */
   rename(from: string, to: string): Promise<boolean>;
   /** An empty folder removed. */
@@ -84,44 +82,25 @@ export class PlainStore implements PlainRemote {
     enters: (dir: string) => boolean,
     signal?: AbortSignal,
   ) {
-    const root = this.store.folderUrl();
     const folders = [""];
     let count = 0;
     while (folders.length) {
       checkAbort(signal);
       const dir = folders.shift()!;
-      let url: string | null = dir ? `${root}${encodePath(dir)}/` : root;
-      const base = new URL(url);
-      let entries = 0;
-      while (url) {
-        const res = await this.store.request(
-          "PROPFIND",
-          url,
-          new TextEncoder().encode(PROPFIND_BODY),
-          { Depth: "1", "Content-Type": "application/xml; charset=utf-8" },
-        );
-        // A folder that isn't there yet: an empty one.
-        if (res.status === 404 && !dir) return;
-        require(res);
-        for (const item of parseMultistatus(await res.text())) {
-          const name = childName(base, item);
-          if (name === null) continue;
-          entries++;
-          if (++count > MAX_FILES) throw new SyncError("tooManyFiles");
-          const path = dir ? `${dir}/${name}` : name;
-          if (item.folder) {
-            if (path.split("/").length > 48)
-              throw new SyncError("tooManyFiles");
-            if (path !== PLAIN_DIR && enters(path)) folders.push(path);
-          } else listing.files.set(path, statOf(item));
-        }
-        const next = nextLink(res.headers["link"]);
-        url =
-          next && new URL(next, url).origin === base.origin
-            ? new URL(next, url).toString()
-            : null;
+      const listed = await listFolder(this.store, dir, () => {
+        if (++count > MAX_FILES) throw new SyncError("tooManyFiles");
+      });
+      // A folder that isn't there yet: an empty one.
+      if (!listed && !dir) return;
+      if (!listed) throw new SyncError("httpError", [404]);
+      for (const name of listed.folders) {
+        const path = dir ? `${dir}/${name}` : name;
+        if (path.split("/").length > 48) throw new SyncError("tooManyFiles");
+        if (path !== PLAIN_DIR && enters(path)) folders.push(path);
       }
-      listing.entries.set(dir, entries);
+      for (const [name, stat] of listed.files)
+        listing.files.set(dir ? `${dir}/${name}` : name, stat);
+      listing.entries.set(dir, listed.files.size + listed.folders.length);
     }
   }
   private async listS3(
@@ -199,8 +178,30 @@ export class PlainStore implements PlainRemote {
       }
       tag = "";
     } else tag = await this.store.putTagged(path, bytes);
-    if (tag) return { size: bytes.length, tag };
-    return this.stat(path);
+    // No tag in the answer: asked for with its folder's (tagsOf).
+    return tag ? { size: bytes.length, tag } : null;
+  }
+  async tagsOf(paths: string[]): Promise<Map<string, Stat>> {
+    const out = new Map<string, Stat>();
+    if (!this.store.dav) {
+      for (const path of paths) {
+        const stat = await this.stat(path);
+        if (stat) out.set(path, stat);
+      }
+      return out;
+    }
+    const dirs = new Map<string, string[]>();
+    for (const path of paths)
+      dirs.set(parentOf(path), [...(dirs.get(parentOf(path)) ?? []), path]);
+    for (const [dir, inDir] of dirs) {
+      // Spent (budget.ts): left untagged, the files are read next time.
+      const listed = await listFolder(this.store, dir).catch(() => null);
+      for (const path of inDir) {
+        const stat = listed?.files.get(path.slice(dir ? dir.length + 1 : 0));
+        if (stat?.tag) out.set(path, stat);
+      }
+    }
+    return out;
   }
   /** MOVE `from` to `to`; true once moved. Not overwriting, a `to` there
    *  already is false. Its folders are made when the server says one is
@@ -236,31 +237,6 @@ export class PlainStore implements PlainRemote {
       `${this.store.target(path)}/`,
     );
     if (res.status !== 404) require(res);
+    this.store.folders.gone(path);
   }
-}
-
-function statOf(item: Listed): Stat {
-  return { size: item.size, tag: tagOf(item.etag, item.size, item.modified) };
-}
-
-/** An entry's name in the folder listed at `base`; null for the folder
- *  itself, or for an href that isn't in it. */
-function childName(base: URL, item: Listed): string | null {
-  // By hand, not as a URL: a server that leaves "#" or "?" unescaped in
-  // an href still names the file.
-  let path: string;
-  try {
-    path = item.name
-      .replace(/^[a-z][a-z0-9+.-]*:\/\/[^/]*/i, "")
-      .split("/")
-      .map(decodeURIComponent)
-      .join("/");
-  } catch {
-    return null;
-  }
-  const folder = decodeURIComponent(base.pathname).replace(/\/?$/, "/");
-  const rest = path.replace(/\/$/, "");
-  if (!`${rest}/`.startsWith(folder) || `${rest}/` === folder) return null;
-  const name = rest.slice(folder.length);
-  return name && !name.includes("/") ? name : null;
 }

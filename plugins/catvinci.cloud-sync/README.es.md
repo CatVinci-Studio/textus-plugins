@@ -52,7 +52,7 @@ Una carpeta en la nube nunca se convierte: para cambiar, elige una carpeta remot
 
 ## Nutstore
 
-Nutstore cuenta las solicitudes por cuenta (600 cada 30 minutos en una cuenta gratuita, 1.500 en una de pago) y responde a una ráfaga de solicitudes con HTTP 503 durante un rato, mucho antes de llegar a esa cifra. Cloud Sync envía a Nutstore una solicitud a la vez, con 200 ms entre ellas, como hace el propio plugin de Obsidian de Nutstore. Si Nutstore aún responde 503, la sincronización espera un minuto (el estado lo dice) y lo intenta de nuevo; si sigue, se detiene. La sincronización automática vuelve a intentarlo a los 5 minutos y **Sincronizar ahora**, de inmediato.
+Nutstore cuenta las solicitudes de cada cuenta: 600 cada 30 minutos en una cuenta gratuita (1.500 en una de pago). La siguiente se rechaza (HTTP 503, `BlockedTemporarily`), y también todas las demás hasta que pasa la media hora. Cloud Sync cuenta sus propias solicitudes por cuenta en este dispositivo y se mantiene por debajo de 550: cerca de esa cifra no empieza más transferencias, guarda lo que terminó y lo dice, por ejemplo «420 de 1.300 archivos sincronizados; continúa a las 14:35». Sigue solo cuando la media hora queda libre, también tras reiniciar; mientras tanto, **Sincronizar ahora** muestra cuándo en lugar de fallar. Así, una primera sincronización grande avanza por tramos de unos 500 archivos cada media hora. Si Nutstore bloquea la cuenta de todos modos (otro dispositivo u otra app gastó la cuota), Cloud Sync se detiene en el acto y espera la media hora. Cada archivo cambiado cuesta una solicitud aproximadamente, más una por carpeta listada; las solicitudes van de una en una, con 200 ms entre ellas.
 
 **Recuperación › Registro de solicitudes** anota cada solicitud que envía este dispositivo: su tipo, la forma de su ruta (`<folder>/<name>/<name>.md`), la respuesta y el tiempo; nunca una cuenta, clave, nombre de archivo ni contenido. Actívalo, sincroniza, elige **Copiar registro de solicitudes** y pégalo en un informe de error.
 
@@ -85,7 +85,7 @@ telemetría, analíticas, código remoto ni actualizaciones propias.
 
 S3 admite un endpoint personalizado (vacío significa AWS), región, bucket, direcciones de estilo ruta o
 de host virtual y un token de sesión opcional en **Más opciones**.
-En formato de Textus la carpeta remota guarda el formato de almacenamiento del plugin, no los archivos tal cual (ver *Archivos tal cual o formato de Textus*);
+En formato de Textus la carpeta remota guarda el formato de almacenamiento del plugin, no los archivos tal cual (ver _Archivos tal cual o formato de Textus_);
 usa una distinta para cada espacio de trabajo.
 
 Las credenciales se guardan mediante `ctx.secrets`, aparte del estado de sincronización.
@@ -178,15 +178,14 @@ más en S3):
 | Sincronización                            | S3  | WebDAV / Nutstore |
 | ----------------------------------------- | --- | ----------------- |
 | Nada cambiado                             | 3   | 3                 |
-| Un documento editado (un bloque de 2 MiB) | 18  | 19                |
-| Un archivo eliminado                      | 20  | 21                |
+| Un documento editado (un bloque de 2 MiB) | 15  | 16                |
+| Un archivo eliminado                      | 16  | 17                |
 
 Si no cambió nada en ningún lado, una sincronización solo lee la revisión actual de la carpeta
 y no toma ningún bloqueo. Cada bloque cambiado más añade 1 solicitud: un bloque
 se envía una vez, sin preguntar antes si ya está ni volver a leerlo
 (los bloques se nombran por su contenido; cada descarga los comprueba uno a uno). En
-WebDAV, un bloque que va a una carpeta que aún no existe cuesta 2 más, la
-subida rechazada y la carpeta; tomar el bloqueo cuesta una subida y un `MOVE`. Las sincronizaciones tras guardar esperan a que el guardado termine (5 s) y luego el **Retraso
+WebDAV, un bloque que va a una carpeta que aún no existe cuesta 1 más, la carpeta (y una vez por sincronización, un listado de la carpeta superior); tomar el bloqueo cuesta una subida y un `MOVE`. Las sincronizaciones tras guardar esperan a que el guardado termine (5 s) y luego el **Retraso
 de sincronización** (de ninguno a 10 minutos): 3 para una conexión nueva de Nutstore, porque Nutstore
 limita las solicitudes por cuenta, y 0 para S3 y WebDAV. La respuesta de un servidor ocupado
 (429, 503) pausa todas las solicitudes; cuando pide esperar, el estado muestra
@@ -334,7 +333,7 @@ y `THIRD_PARTY_NOTICES.md`. El diseño del almacenamiento se inspiró en
 
 ## Cambios
 
-- **0.12.0** - Nutstore works again: its HTTP 503 was its answer to a burst of requests, not a refused request, so Cloud Sync now sends Nutstore one request at a time, 200 ms apart, as Nutstore's own plugin does, waits a minute after a 503, and says so instead of "HTTP 503". **Plain files**, the new default for WebDAV and Nutstore connections, keeps the cloud folder as your files and folders, readable in Nutstore's web app and any other app; edits made there sync back, and a sync with nothing changed costs one listing. It has no end-to-end encryption or Cloud History. Existing connections keep their format; nothing is converted. **Recovery › Request log** records the requests a device sends (no names, keys or content) to copy into a bug report. A lock taken on WebDAV costs one request less.
+- **0.12.0** - Nutstore works again: its HTTP 503 meant the account's quota (600 requests in 30 minutes) was spent, as a test on a real account showed. Cloud Sync now counts its requests per account and pauses before the quota, then goes on by itself when the half hour frees ("synced 420 of 1,300 files, continuing at 14:35"), so a big first sync proceeds in steps instead of failing; a block that comes anyway stops every request at once and is waited out. Syncs send about half the requests: about one per changed file plus one per folder (a first sync of 300 plain files: 321 instead of 628), one request at a time, 200 ms apart. **Plain files**, the new default for WebDAV and Nutstore connections, keeps the cloud folder as your files and folders, readable in Nutstore's web app and any other app; edits made there sync back, and a sync with nothing changed costs one listing. It has no end-to-end encryption or Cloud History. Existing connections keep their format; nothing is converted. **Recovery › Request log** records the requests a device sends (no names, keys or content) to copy into a bug report. A lock taken on WebDAV costs one request less.
 - **0.11.0** - A WebDAV or S3-compatible server can have a plain `http://` address, such as a NAS at home: a line under the address warns that the password and files then travel unencrypted. An `http://` address is never changed to `https://`, and a redirect from `https://` to `http://` is refused. `http://` addresses need Textus 1.4.9 or newer; an older Textus refuses them with a message, and `https://` addresses work as before.
 - **0.10.0** - On iPhone, iPad and Android phones (Textus 1.4.7 or later): it syncs when the folder opens, when you come back to Textus and after you save, never in the background. **Copy Setup Code** carries a connection to another device without its account, keys or password. Disconnecting forgets the folder's sync record too, so connecting again starts with a first sync, which deletes nothing.
 - **0.8.1** - A file over 128 MiB no longer stops the whole sync: it stays where it is on every device and is listed under the status. A conflict copy opens from the page with a click. Ready for phones, not offered there yet: a sync when a folder opens and when you come back to Textus, none in the background; settings that survive an iPhone update; a smaller largest file and fewer transfers at once; deleted files kept in "Sync trash/" where there is no system Trash.

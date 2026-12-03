@@ -43,7 +43,8 @@
       plainHttp: false,
       layout: "plain",
       safeWrite: false,
-      pace: { concurrent: 1, gap: 200, busyWait: 6e4, busyTries: 3 }
+      pace: { concurrent: 1, gap: 200, busyWait: 3e4, busyTries: 2 },
+      quota: { limit: 550, stopAt: 480, resumeBelow: 150 }
     }
   };
   var unencrypted = (endpoint) => /^http:\/\//i.test(endpoint.trim());

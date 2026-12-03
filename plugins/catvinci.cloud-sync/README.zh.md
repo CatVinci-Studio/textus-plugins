@@ -45,7 +45,7 @@
 
 ## 坚果云
 
-坚果云按账号计算请求次数（免费账号每 30 分钟 600 次，付费账号 1500 次），而且远没到这个数时，一阵密集的请求就会让它暂时返回 HTTP 503。云同步给坚果云的请求一次只发一个、间隔 200 毫秒，和坚果云自己的 Obsidian 插件一样。坚果云仍返回 503 时，同步会等一分钟（状态里会显示）再试，还不行就先停下；自动同步 5 分钟后再试，点「立即同步」马上重试。
+坚果云按账号计算请求次数：免费账号每 30 分钟 600 次（付费账号 1500 次）。超出后的请求一律被拒（HTTP 503，`BlockedTemporarily`），直到这半小时过去。云同步在本机按账号记下自己的请求，保持在 550 次以内：快到时就不再开始新的传输，记下已完成的部分并在状态里说明，例如“已同步 420/1300 个文件，14:35 继续”。半小时腾出额度后会自动继续，重启后也一样；这期间点「立即同步」会显示何时继续，而不是报错。所以很大的首次同步会分步进行，每半小时约 500 个文件。如果坚果云仍然封了账号（别的设备或应用用掉了额度），云同步会立刻停下，等满半小时再继续。每个改动的文件大约花 1 次请求，每个列出的文件夹再加 1 次；请求一次只发一个、间隔 200 毫秒。
 
 **恢复 › 请求日志** 记录这台设备发出的每个请求：类型、路径形式（`<folder>/<name>/<name>.md`）、返回结果和耗时；不含账号、密钥、文件名和内容。打开它，同步一次，点 **复制请求日志**，贴到问题反馈里即可。
 
@@ -105,12 +105,12 @@ core-plugins、types 这几个 `.json`）；`workspace.json` 这类每台设备�
 | 同步内容                        | S3  | WebDAV／坚果云 |
 | ------------------------------- | --- | -------------- |
 | 没有变化                        | 3   | 3              |
-| 改了一个文档（一个 2 MiB 分块） | 18  | 19             |
-| 删了一个文件                    | 20  | 21             |
+| 改了一个文档（一个 2 MiB 分块） | 15  | 16             |
+| 删了一个文件                    | 16  | 17             |
 
 两边都没变化时，同步只读一下云端当前的版本号，不加锁。每多一个变化的分块只加
 1 次：分块直接上传一次，不先问在不在，也不读回来（分块按内容命名，每次下载都会
-逐块校验）。WebDAV 上分块要放进还没有的文件夹时多 2 次（被拒的上传和建文件夹）。保存触发的同步会等保存
+逐块校验）。WebDAV 上分块要放进还没有的文件夹时多 1 次（建文件夹；每次同步另有一次列出上层文件夹）。保存触发的同步会等保存
 停下 5 秒，再按 **同步延迟**（不延迟到 10 分钟）等一会儿：新连的坚果云默认 3 分钟
 （坚果云按账号限制请求次数），S3 和 WebDAV 默认 0。服务器忙（429、503）时所有请求一起
 暂停；服务器要求等待时状态栏显示「正在等服务器」和秒数，最多等 60 秒。要求等更久时，
@@ -182,7 +182,7 @@ core-plugins、types 这几个 `.json`）；`workspace.json` 这类每台设备�
 
 ## 更新日志
 
-- **0.12.0** - Nutstore works again: its HTTP 503 was its answer to a burst of requests, not a refused request, so Cloud Sync now sends Nutstore one request at a time, 200 ms apart, as Nutstore's own plugin does, waits a minute after a 503, and says so instead of "HTTP 503". **Plain files**, the new default for WebDAV and Nutstore connections, keeps the cloud folder as your files and folders, readable in Nutstore's web app and any other app; edits made there sync back, and a sync with nothing changed costs one listing. It has no end-to-end encryption or Cloud History. Existing connections keep their format; nothing is converted. **Recovery › Request log** records the requests a device sends (no names, keys or content) to copy into a bug report. A lock taken on WebDAV costs one request less.
+- **0.12.0** - Nutstore works again: its HTTP 503 meant the account's quota (600 requests in 30 minutes) was spent, as a test on a real account showed. Cloud Sync now counts its requests per account and pauses before the quota, then goes on by itself when the half hour frees ("synced 420 of 1,300 files, continuing at 14:35"), so a big first sync proceeds in steps instead of failing; a block that comes anyway stops every request at once and is waited out. Syncs send about half the requests: about one per changed file plus one per folder (a first sync of 300 plain files: 321 instead of 628), one request at a time, 200 ms apart. **Plain files**, the new default for WebDAV and Nutstore connections, keeps the cloud folder as your files and folders, readable in Nutstore's web app and any other app; edits made there sync back, and a sync with nothing changed costs one listing. It has no end-to-end encryption or Cloud History. Existing connections keep their format; nothing is converted. **Recovery › Request log** records the requests a device sends (no names, keys or content) to copy into a bug report. A lock taken on WebDAV costs one request less.
 - **0.11.0** - A WebDAV or S3-compatible server can have a plain `http://` address, such as a NAS at home: a line under the address warns that the password and files then travel unencrypted. An `http://` address is never changed to `https://`, and a redirect from `https://` to `http://` is refused. `http://` addresses need Textus 1.4.9 or newer; an older Textus refuses them with a message, and `https://` addresses work as before.
 - **0.10.0** - On iPhone, iPad and Android phones (Textus 1.4.7 or later): it syncs when the folder opens, when you come back to Textus and after you save, never in the background. **Copy Setup Code** carries a connection to another device without its account, keys or password. Disconnecting forgets the folder's sync record too, so connecting again starts with a first sync, which deletes nothing.
 - **0.8.1** - A file over 128 MiB no longer stops the whole sync: it stays where it is on every device and is listed under the status. A conflict copy opens from the page with a click. Ready for phones, not offered there yet: a sync when a folder opens and when you come back to Textus, none in the background; settings that survive an iPhone update; a smaller largest file and fewer transfers at once; deleted files kept in "Sync trash/" where there is no system Trash.

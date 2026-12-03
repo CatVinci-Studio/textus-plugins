@@ -60,7 +60,7 @@ describe("a plain folder on a WebDAV server", () => {
   it("writes beside the file and moves it over, so no one reads half of it", async () => {
     dav.folders.add("/dav/notes/");
     const remote = store();
-    const stat = await remote.write("深/层/a b#.md", bytes("hello"));
+    expect(await remote.write("深/层/a b#.md", bytes("hello"))).toBeNull();
     expect(dav.files.get("/dav/notes/深/层/a b#.md")?.bytes.toString()).toBe(
       "hello",
     );
@@ -72,7 +72,9 @@ describe("a plain folder on a WebDAV server", () => {
       `MOVE ${dav.log.find((r) => r.method === "MOVE")!.path}`,
     );
     expect([...dav.files.keys()].some((k) => k.includes("/tmp/"))).toBe(false);
-    // Its tag as the listing will show it.
+    // Its tag as the listing will show it, its folder's listing asked.
+    const stat = (await remote.tagsOf(["深/层/a b#.md"])).get("深/层/a b#.md");
+    expect(stat?.size).toBe(5);
     const listing = await remote.list(() => true);
     expect(listing.files.get("深/层/a b#.md")).toEqual(stat);
   });

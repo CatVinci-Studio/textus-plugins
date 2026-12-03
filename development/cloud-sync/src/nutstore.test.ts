@@ -75,7 +75,7 @@ async function plainSync(
 }
 
 describe("Nutstore", () => {
-  it("answered 0.11's bursts with 503 until the sync gave up", async () => {
+  it("stops at once when 0.11's pace runs into a block", async () => {
     // A burst block is the fixture's guess: a real account blocked none at
     // 0.11's pace from a 250 ms-away client, only the half-hour quota.
     const remote = new PlainStore(store(OLD_PACE));
@@ -83,7 +83,7 @@ describe("Nutstore", () => {
       testConnection(remote, `${PLAIN_DIR}/probes`).then(() =>
         plainSync(notes(20), remote, { v: emptyPlainBase() }),
       ),
-    ).rejects.toMatchObject({ code: "serviceBusy" });
+    ).rejects.toMatchObject({ code: "serviceBlocked" });
     expect(dav.blocked).toBeGreaterThan(0);
   });
 
@@ -119,32 +119,19 @@ describe("Nutstore", () => {
     expect(dav.blocked).toBe(0);
   });
 
-  it("waits a 503 out for a minute, then goes on", async () => {
-    const remote = new PlainStore(store());
-    // Another app spent the burst just now.
-    dav.put("/dav/我的坚果云/Textus 笔记/a.md", "from the web app");
+  it("stops at Nutstore's block at once, with when it is over, not after a minute's waits", async () => {
+    // Seen on a real account: blocked for about half an hour, so waiting
+    // a minute and asking again only spends requests and time.
+    const remote = store();
     await burst();
     const before = dav.now;
-    const result = await plainSync(new MemoryLocal(), remote, {
-      v: emptyPlainBase(),
-    });
-    expect(result.downloaded).toBe(1);
-    expect(dav.blocked).toBeGreaterThan(0);
-    expect(dav.now - before).toBeGreaterThanOrEqual(48_000);
-  });
-
-  it("stops with serviceBusy, not a bare HTTP 503, when the block outlasts its waits", async () => {
-    const remote = store({
-      concurrent: 1,
-      gap: 200,
-      busyWait: 1000,
-      busyTries: 3,
-    });
-    dav.now += 1;
-    await burst();
+    const sent = dav.log.length;
     const error = await remote.get("a.md").catch((e) => e);
     expect(error).toBeInstanceOf(SyncError);
-    expect(error).toMatchObject({ code: "serviceBusy", args: [503] });
+    expect(error.code).toBe("serviceBlocked");
+    expect(error.args[0]).toBeGreaterThanOrEqual(before + 30 * 60_000);
+    expect(dav.log.length).toBe(sent + 1);
+    expect(dav.now).toBe(before);
   });
 
   it("reads a folder of more than 750 entries over Nutstore's pages", async () => {
@@ -198,21 +185,21 @@ describe("Nutstore", () => {
     });
     await burst();
     await expect(remote.get("a.md")).rejects.toMatchObject({
-      code: "serviceBusy",
+      code: "serviceBlocked",
     });
     const sent = dav.log.length;
     const before = dav.now;
     await expect(remote.remove("a.md")).rejects.toMatchObject({
-      code: "serviceBusy",
+      code: "serviceBlocked",
     });
     expect(dav.log.length).toBe(sent);
     expect(dav.now).toBe(before);
   });
 
-  it("keeps what a first sync sent before the half-hour quota ran out", async () => {
+  it("keeps what a sync fetched before the half-hour quota ran out", async () => {
     // Seen on Nutstore: the 601st request in half an hour is refused, and
     // so is every one after it until the half hour has passed.
-    const small = new DavFixture({ ...NUTSTORE_LIMITS, halfHour: 50 });
+    const small = new DavFixture({ ...NUTSTORE_LIMITS, halfHour: 25 });
     await small.start();
     try {
       small.folders = new Set(["/dav/", "/dav/我的坚果云/"]);
@@ -238,7 +225,10 @@ describe("Nutstore", () => {
           note = n;
         },
       };
-      const local = notes(30);
+      // A device joining a folder of 30 notes.
+      for (let i = 0; i < 30; i++)
+        small.put(`/dav/我的坚果云/Textus 笔记/日记/${i}.md`, `# Day ${i}`);
+      const local = new MemoryLocal();
       const base = { v: emptyPlainBase() };
       const run = () =>
         syncPlain({
@@ -251,25 +241,24 @@ describe("Nutstore", () => {
           parallel: 2,
           lockNote,
         });
-      await expect(run()).rejects.toMatchObject({ code: "serviceBusy" });
-      const sent = Object.keys(base.v.files).length;
-      expect(sent).toBeGreaterThan(5);
-      // Half an hour on; the run that stopped noted its lock long ago.
-      small.now += 31 * 60_000;
-      if (note) note = { ...(note as Note), seen: 0 };
-      const mark = small.log.length;
-      const result = await run();
-      expect(result.uploaded).toBeGreaterThanOrEqual(30 - sent - 1);
-      expect(result.uploaded).toBeLessThanOrEqual(30 - sent);
-      // The files already sent aren't read back to know them; at most the
-      // one whose PUT landed as the block began, its tag unasked.
-      expect(
-        small.log
-          .slice(mark)
-          .filter((r) => r.method === "GET" && r.path.includes("日记")).length,
-      ).toBeLessThanOrEqual(1);
+      await expect(run()).rejects.toMatchObject({ code: "serviceBlocked" });
+      const fetched = Object.keys(base.v.files).length;
+      expect(fetched).toBeGreaterThan(5);
+      // Half an hour on, again, till it is done; a run that stopped noted
+      // its lock long ago.
+      let result;
+      for (let i = 0; i < 6 && !result; i++) {
+        small.now += 31 * 60_000;
+        if (note) note = { ...(note as Note), seen: 0 };
+        result = await run().catch(() => undefined);
+      }
+      expect(result).toBeDefined();
       expect(Object.keys(base.v.files)).toHaveLength(30);
-      expect(base.v.unfinished).toBeUndefined();
+      // Each note fetched once: none read again to know it.
+      const gets = small.log.filter(
+        (r) => r.method === "GET" && r.path.includes("日记") && r.status < 300,
+      );
+      expect(gets).toHaveLength(30);
     } finally {
       await small.stop();
     }

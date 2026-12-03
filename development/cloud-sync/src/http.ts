@@ -2,6 +2,7 @@ import { AwsV4Signer } from "aws4fetch";
 import { hash } from "./content";
 import { providers, type Pace } from "./config";
 import { maskPath, reasonOf, type RequestLog } from "./request-log";
+import { WINDOW_MS, type Budget } from "./budget";
 import { SyncError, type Config, type Credentials } from "./model";
 
 export type Fetch = Textus.Net["fetch"];
@@ -37,6 +38,8 @@ export interface RequesterOptions {
   root?: string;
   /** What pacing counts time by; tests pass the one their sleep moves. */
   clock?: () => number;
+  /** The account's request budget, where the service has a quota. */
+  budget?: Budget;
 }
 
 export interface SendOptions {
@@ -95,6 +98,7 @@ export class Requester {
   /** The remote folder's path on the server, for the log's paths. */
   private root: string;
   private clock: () => number;
+  readonly budget?: Budget;
   constructor(
     private config: Config,
     private credentials: Credentials,
@@ -106,6 +110,7 @@ export class Requester {
     this.log = options.log;
     this.root = options.root ?? "";
     this.clock = options.clock ?? Date.now;
+    this.budget = options.budget;
     this.gate = new Gate(this.pace, sleep, this.clock);
   }
   private get s3() {
@@ -160,6 +165,11 @@ export class Requester {
       const quiet = this.quietUntil - this.clock();
       if (quiet > 0) await this.sleep(quiet);
       const headers = await this.headers(method, url, body, extra);
+      try {
+        this.budget?.take();
+      } catch (error) {
+        throw (this.gaveUp = error as SyncError);
+      }
       await this.gate.enter();
       const started = Date.now();
       let response: Response;
@@ -175,6 +185,8 @@ export class Requester {
       } finally {
         this.gate.leave();
       }
+      // A refusal's body read once: its reason, the log and the caller.
+      if (response.status >= 400) response = await buffered(response);
       await this.note(method, url, extra, response, started);
       // Textus never follows https:// to http://: the password would go on
       // in the clear. It hands the redirect back, which says why here.
@@ -189,6 +201,16 @@ export class Requester {
       if (Number.isFinite(date)) this.skew = date - Date.now();
       const busy = [429, 503].includes(response.status);
       const gateway = [502, 504].includes(response.status);
+      // Nutstore's quota spent: blocked for up to half an hour, so asking
+      // again in a minute only spends more. Nothing more till it is over.
+      if (
+        response.status === 503 &&
+        reasonOf(await response.text()) === "BlockedTemporarily"
+      ) {
+        this.budget?.blocked();
+        const until = this.budget?.resumeAt() ?? this.clock() + WINDOW_MS;
+        throw (this.gaveUp = new SyncError("serviceBlocked", [until]));
+      }
       if (busy) {
         const asked = retryAfter(response.headers["retry-after"]);
         if (++busyCount >= this.pace.busyTries)
@@ -260,6 +282,18 @@ export class Requester {
     const depth = path.split("/").filter(Boolean).length;
     return `<server>/${"<name>/".repeat(Math.max(0, depth - 1))}`;
   }
+}
+
+/** An answer whose body is read once and kept. */
+async function buffered(response: Response): Promise<Response> {
+  const data = await response.bytes().catch(() => new Uint8Array());
+  const text = () => new TextDecoder().decode(data);
+  return {
+    ...response,
+    bytes: async () => data,
+    text: async () => text(),
+    json: async () => JSON.parse(text()),
+  };
 }
 
 /** A pause before sending again: doubling from `first`, give or take a

@@ -32,6 +32,8 @@ export const defaults: Config = {
  *  once, starts `gap` ms apart; a busy answer (503, 429) waited out
  *  `busyWait` ms (doubling from it, unless the service names a wait) and
  *  sent `busyTries` times in all before the sync stops for now. */
+export type { Quota } from "./budget";
+import type { Quota } from "./budget";
 export interface Pace {
   concurrent: number;
   gap: number;
@@ -48,9 +50,13 @@ export interface Pace {
 // plain folder's file written beside it, then moved over it, so it is
 // never seen half written; Nutstore keeps its own versions of a file a
 // PUT replaces, and its own app writes so.
-// pace: Nutstore answers a burst with 503 ("BlockedTemporarily") long
-// before its per-half-hour count; its own Obsidian plugin sends one
-// request at a time, 200 ms apart, and waits 60 s after a 503.
+// pace: Nutstore's own Obsidian plugin sends one request at a time,
+// 200 ms apart; a 503 other than its block is waited for 30 s once.
+// quota (budget.ts): Nutstore counts 600 requests per account in 30
+// minutes (free; 1,500 paid), then answers 503 "BlockedTemporarily" to
+// everything till the half hour is over - seen on a real account
+// (reports/2026-12-02-cloud-sync). This device keeps to 550 and stops
+// starting transfers at 480; a paused sync goes on below 150.
 export const providers = {
   s3: {
     transport: "s3",
@@ -80,7 +86,8 @@ export const providers = {
     plainHttp: false,
     layout: "plain",
     safeWrite: false,
-    pace: { concurrent: 1, gap: 200, busyWait: 60_000, busyTries: 3 },
+    pace: { concurrent: 1, gap: 200, busyWait: 30_000, busyTries: 2 },
+    quota: { limit: 550, stopAt: 480, resumeBelow: 150 },
   },
 } as const satisfies Record<
   Config["provider"],
@@ -93,6 +100,7 @@ export const providers = {
     layout: Config["layout"];
     safeWrite: boolean;
     pace: Pace;
+    quota?: Quota;
   }
 >;
 

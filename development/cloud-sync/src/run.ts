@@ -8,7 +8,18 @@ import { parsePlainBase } from "./plain-state";
 import { syncPlain } from "./plain-sync";
 import type { Settings } from "./settings";
 import type { Workspace } from "./local";
-import type { Config, ObjectStore, Result } from "./model";
+import { openEncryptedStore } from "./encrypted-store";
+import { openPlainStore } from "./plain-store";
+import { PlainStore } from "./plain-remote";
+import { testConnection, type RemoteStore } from "./transport";
+import {
+  PLAIN_DIR,
+  SyncError,
+  checkAbort,
+  type Config,
+  type ObjectStore,
+  type Result,
+} from "./model";
 
 /** What one sync of a folder is given, either layout. */
 export interface Run {
@@ -25,6 +36,52 @@ export interface Run {
   progress: (phase: string, current: number, total: number) => void;
   /** Told the folder's keep setting once it is this device's too. */
   adoptedKeep: (days: Config["keepDays"]) => void;
+  /** The request budget is nearly spent: no more transfers (budget.ts). */
+  stop?: () => boolean;
+}
+
+/** The remote folder, opened plain or encrypted as the folder is set up,
+ *  its exclusive writes tested once a session (`tested`). */
+export async function openRemote(o: {
+  ctx: Textus.PluginContext;
+  settings: Settings;
+  tested: Set<string>;
+  root: string;
+  config: Config;
+  store: RemoteStore;
+  test: boolean;
+  signal?: AbortSignal;
+  unlocking: () => void;
+}): Promise<{ key: string; opened: ObjectStore; plain?: PlainStore }> {
+  const { ctx, settings, tested, root, config, store, test, signal } = o;
+  const key = await settings.baseKey(root, config);
+  const pin = await ctx.storage.global.get(`vault:${key}`);
+  if (pin != null && (typeof pin !== "string" || !/^[a-f0-9]{64}$/.test(pin)))
+    throw new SyncError("invalidBase");
+  let opened: ObjectStore;
+  if (config.layout === "plain") {
+    // The files as they are: the store's own, tested in its own folder.
+    const plain = new PlainStore(store);
+    if (test || !tested.has(key))
+      await testConnection(plain, `${PLAIN_DIR}/probes`);
+    tested.add(key);
+    checkAbort(signal);
+    return { key, opened: plain, plain };
+  }
+  if (config.encrypt) {
+    o.unlocking();
+    const encrypted = await openEncryptedStore(
+      store,
+      await settings.password(root, config),
+      { pin: pin as string | undefined, signal },
+    );
+    await ctx.storage.global.set(`vault:${key}`, encrypted.fingerprint);
+    opened = encrypted;
+  } else opened = await openPlainStore(store);
+  if (test || !tested.has(key)) await testConnection(opened);
+  tested.add(key);
+  checkAbort(signal);
+  return { key, opened };
 }
 
 /** A plain folder's sync. */
@@ -41,6 +98,7 @@ export function runPlain(run: Run, remote: PlainRemote): Promise<Result> {
       parallel: run.config.parallel,
       lockNote: lockNoteIn(storage, run.key),
       allowDeletions: run.allowDeletions,
+      stop: run.stop,
     }))();
 }
 
@@ -77,6 +135,7 @@ export async function runChunks(
     lockNote: lockNoteIn(storage, key),
     allowDeletions: run.allowDeletions,
     progress: run.progress,
+    stop: run.stop,
   });
   if (cleanupDue) await storage.set(cleaned, Date.now());
   return result;

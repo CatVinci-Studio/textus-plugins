@@ -1,36 +1,27 @@
-import {
-  defaults,
-  normalizeConfig,
-  plainHttpSupported,
-  withConnection,
-} from "./config";
+import { defaults, plainHttpSupported } from "./config";
 import { receive, type Host } from "./messages";
 import { StatusBar } from "./status-bar";
 import { DeletionQuestion } from "./guard";
 import { readGitignore, scopeOf } from "./scope";
-import { openEncryptedStore } from "./encrypted-store";
-import { openPlainStore } from "./plain-store";
 import { Workspace } from "./local";
 import { Pacer } from "./pacer";
 import { Lifecycle } from "./lifecycle";
 import { blockedHere } from "./device";
 import { masked, Settings } from "./settings";
 import { doneText, fewPerSecond } from "./status";
-import { RemoteStore, testConnection } from "./transport";
-import { PlainStore } from "./plain-remote";
+import { RemoteStore } from "./transport";
 import { RequestLog } from "./request-log";
-import { runChunks, runPlain, type Run } from "./run";
-import { recoverLock, testDraft, type Draft } from "./connection";
+import { openRemote, runChunks, runPlain, type Run } from "./run";
+import { QUOTA_CODES, QuotaPauses, pauseText } from "./quota";
+import type { Budget } from "./budget";
+import { recoverLock, testTyped, type Draft } from "./connection";
 import { deviceName, registerHistory, type Restore } from "./history-host";
 import {
   ID,
-  PLAIN_DIR,
   PLAIN_LOCK,
   type ViewState,
   SyncError,
-  checkAbort,
   type Config,
-  type ObjectStore,
   type Result,
 } from "./model";
 
@@ -55,6 +46,12 @@ class Controller implements Host {
   /** A service said it is busy (503) and the sync gave up: automatic
    *  syncs wait till then, so they don't keep it busy. */
   private busyUntil = 0;
+  /** Nutstore's quota: syncs paused near it go on when it frees. */
+  private quota: QuotaPauses;
+  private budget?: Budget;
+  /** The status while the quota holds syncs back (quota.ts). */
+  private waitLine = (code: string, at: number) =>
+    pauseText(this.t, this.api.env.language, code, at, this.budget?.paused);
   private disposed = false;
   state: ViewState = {
     root: null,
@@ -70,6 +67,9 @@ class Controller implements Host {
     readonly api: Textus.Api,
   ) {
     this.settings = new Settings(ctx, api.env.platform, api.env.appVersion);
+    this.quota = new QuotaPauses(ctx.storage.global, () => {
+      void this.sync(false, 0, true);
+    });
   }
   t = (key: string, ...args: unknown[]) => this.api.l10n.t(key, ...args);
   send(view: Textus.Webview, message: unknown) {
@@ -83,7 +83,10 @@ class Controller implements Host {
     this.bar?.show();
   }
   message(key: string, error = false, ...args: unknown[]) {
-    this.state.message = this.t(key, ...args);
+    this.show(this.t(key, ...args), error);
+  }
+  private show(text: string, error = false) {
+    this.state.message = text;
     this.state.error = error;
     this.broadcast();
   }
@@ -92,6 +95,12 @@ class Controller implements Host {
     const e =
       error instanceof SyncError ? error : new SyncError("unknownError");
     this.stopped = e;
+    if (QUOTA_CODES.includes(e.code)) {
+      // The quota, not a failure: when it goes on, and how far it got.
+      this.quota.stopped(e);
+      this.show(this.waitLine(e.code, Number(e.args[0])));
+      return e.code;
+    }
     // Stopped as Textus left the screen: it goes on when Textus is back.
     if (e.code === "cancelled" && this.lifecycle?.away)
       this.message("pausedAway");
@@ -104,8 +113,12 @@ class Controller implements Host {
   }
   /** A sync; one stopped before deleting many files from the cloud asks
    *  the person, and runs again with what they agreed to. */
-  async sync(byHand = true, allowDeletions = 0): Promise<string | null> {
-    if (!byHand && Date.now() < this.busyUntil) {
+  async sync(
+    byHand = true,
+    allowDeletions = 0,
+    resumed = false,
+  ): Promise<string | null> {
+    if (!byHand && !resumed && Date.now() < this.busyUntil) {
       this.pacer.finished();
       return "serviceBusy";
     }
@@ -132,13 +145,18 @@ class Controller implements Host {
     const config = root ? await this.settings.load(root) : { ...defaults };
     let configured = false;
     let account: string | undefined;
+    let waiting: string | undefined;
     if (root)
       try {
-        account = masked(
-          (await this.settings.credentials(root, config)).account,
-        );
+        const raw = (await this.settings.credentials(root, config)).account;
+        account = masked(raw);
         await this.settings.password(root, config);
         configured = true;
+        // A pause from before a restart: its sync goes on by itself.
+        this.budget = await this.quota.of(config, raw);
+        const at = this.budget?.waitUntil();
+        if (at) waiting = this.waitLine("requestBudget", at);
+        if (at) this.quota.schedule(at);
       } catch {
         /* Not configured. */
       }
@@ -147,9 +165,9 @@ class Controller implements Host {
       config,
       configured,
       busy: this.state.busy,
-      message: this.t(
-        !root ? "noFolder" : configured ? "ready" : "notConfigured",
-      ),
+      message:
+        waiting ??
+        this.t(!root ? "noFolder" : configured ? "ready" : "notConfigured"),
       error: false,
       progress: null,
       account: configured ? account : undefined,
@@ -212,56 +230,39 @@ class Controller implements Host {
     if (blocked) throw new SyncError(blocked);
     const config = await this.settings.load(root);
     const credentials = await this.settings.credentials(root, config);
+    const budget = await this.quota.of(config, credentials.account);
+    this.budget = budget;
+    this.quota.check(budget);
     const store = new RemoteStore(
       config,
       credentials,
       this.api.net.fetch,
       undefined,
-      { log: this.log },
+      { log: this.log, budget },
     );
     // A busy server asked for a pause: said, so the sync isn't taken as stuck.
     store.onWait = (seconds) =>
       this.message("waiting", false, Math.ceil(seconds));
-    return { root, config, store };
+    return { root, config, store, budget };
   }
   /** The remote folder, opened plain or encrypted as the folder is set up. */
-  private async open(
+  private open(
     root: string,
     config: Config,
     store: RemoteStore,
     { test = false, quiet = false } = {},
   ) {
-    const key = await this.settings.baseKey(root, config);
-    const pin = await this.ctx.storage.global.get(`vault:${key}`);
-    if (pin != null && (typeof pin !== "string" || !/^[a-f0-9]{64}$/.test(pin)))
-      throw new SyncError("invalidBase");
-    let opened: ObjectStore;
-    if (config.layout === "plain") {
-      // The files as they are: the store's own, tested in its own folder.
-      const plain = new PlainStore(store);
-      if (test || !this.tested.has(key))
-        await testConnection(plain, `${PLAIN_DIR}/probes`);
-      this.tested.add(key);
-      checkAbort(this.abort?.signal);
-      return { key, opened: plain as ObjectStore, plain };
-    }
-    if (config.encrypt) {
-      if (!quiet) this.message("unlockingEncryption");
-      const encrypted = await openEncryptedStore(
-        store,
-        await this.settings.password(root, config),
-        {
-          pin: pin as string | undefined,
-          signal: this.abort?.signal,
-        },
-      );
-      await this.ctx.storage.global.set(`vault:${key}`, encrypted.fingerprint);
-      opened = encrypted;
-    } else opened = await openPlainStore(store);
-    if (test || !this.tested.has(key)) await testConnection(opened);
-    this.tested.add(key);
-    checkAbort(this.abort?.signal);
-    return { key, opened, plain: undefined };
+    return openRemote({
+      ctx: this.ctx,
+      settings: this.settings,
+      tested: this.tested,
+      root,
+      config,
+      store,
+      test,
+      signal: this.abort?.signal,
+      unlocking: () => quiet || this.message("unlockingEncryption"),
+    });
   }
   page = (name: string) => this.ctx.plugin.readText(name);
   get phone() {
@@ -293,23 +294,19 @@ class Controller implements Host {
     try {
       // A connection being typed in, tested before it is saved.
       if (draft) {
-        const root = this.state.root;
-        if (!root) throw new SyncError("noFolder");
-        const config = normalizeConfig(
-          withConnection(this.saved(), draft.config),
-          this.settings.device,
-        );
-        this.settings.check(config);
-        const keys = await this.settings.resolve(
-          root,
-          config,
-          draft.credentials,
-        );
-        await testDraft(config, keys, this.api.net.fetch, this.abort?.signal);
+        await testTyped({
+          settings: this.settings,
+          quota: this.quota,
+          root: this.state.root,
+          saved: this.saved(),
+          draft,
+          fetch: this.api.net.fetch,
+          signal: this.abort?.signal,
+        });
         this.message("tested");
         return null;
       }
-      const { root, config, store } = await this.store();
+      const { root, config, store, budget } = await this.store();
       if (kind === "unlock") {
         const said = await recoverLock(store, {
           language: this.api.env.language,
@@ -354,6 +351,7 @@ class Controller implements Host {
         signal: this.abort.signal,
         device: await deviceName(this.ctx, this.api),
         allowDeletions,
+        stop: budget && (() => budget.low()),
         progress: fewPerSecond((phase, current, total) => {
           this.state.progress = total ? current / total : null;
           this.message(phase, false, current, total);
@@ -371,6 +369,7 @@ class Controller implements Host {
         ? await runPlain(run, plain)
         : await runChunks(run, opened, restore);
       result.tooLarge = [...this.workspace.large].sort();
+      await this.quota.finished(budget, result);
       const at = new Date().toISOString();
       await this.ctx.storage.global.set(`last:${key}`, { at, result });
       if ((await this.api.files.root()) !== root) {
@@ -380,7 +379,9 @@ class Controller implements Host {
       this.state.result = result;
       this.state.lastRun = at;
       const done = doneText(result, this.t);
-      if (done) this.message("done", false, done);
+      if (result.paused)
+        this.show(this.waitLine("requestBudget", budget!.resumeAt()));
+      else if (done) this.message("done", false, done);
       else this.message("unchanged");
       return null;
     } catch (error) {
@@ -470,6 +471,7 @@ class Controller implements Host {
   }
   stop() {
     this.disposed = true;
+    this.quota.stop();
     this.pacer.stop();
     this.abort?.abort();
     this.bar?.stop();

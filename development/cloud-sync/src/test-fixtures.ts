@@ -251,6 +251,15 @@ export class MemoryPlain extends MemoryStore {
     const value = this.values.get(path);
     return value ? { size: value.length, tag: this.tags.get(path)! } : null;
   }
+  async tagsOf(paths: string[]) {
+    this.calls.push("TAGS");
+    const out = new Map<string, { size: number; tag: string }>();
+    for (const p of paths) {
+      const stat = await this.stat(p);
+      if (stat) out.set(p, stat);
+    }
+    return out;
+  }
   async write(path: string, value: Uint8Array) {
     this.calls.push(`PUT ${path}`);
     await this.put(path, value);

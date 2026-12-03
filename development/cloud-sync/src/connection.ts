@@ -1,3 +1,7 @@
+import type { Budget } from "./budget";
+import { normalizeConfig, withConnection } from "./config";
+import type { QuotaPauses } from "./quota";
+import type { Settings } from "./settings";
 import { openEncryptedStore } from "./encrypted-store";
 import { openPlainStore } from "./plain-store";
 import { PlainStore } from "./plain-remote";
@@ -27,8 +31,11 @@ export async function testDraft(
   credentials: ConnectionInput & { syncPassword?: string },
   fetch: ConstructorParameters<typeof RemoteStore>[2],
   signal?: AbortSignal,
+  budget?: Budget,
 ) {
-  const store = new RemoteStore(config, credentials, fetch);
+  const store = new RemoteStore(config, credentials, fetch, undefined, {
+    budget,
+  });
   if (config.layout === "plain") {
     // A folder in Textus's format is named now, before a sync refuses it.
     if (
@@ -46,6 +53,29 @@ export async function testDraft(
         })
       : await openPlainStore(store),
   );
+}
+
+/** A connection typed in, tested as `testDraft` before it is saved, with
+ *  its account's request budget where the service has a quota. */
+export async function testTyped(o: {
+  settings: Settings;
+  quota: QuotaPauses;
+  root: string | null;
+  saved: Config | null;
+  draft: Draft;
+  fetch: ConstructorParameters<typeof RemoteStore>[2];
+  signal?: AbortSignal;
+}) {
+  if (!o.root) throw new SyncError("noFolder");
+  const config = normalizeConfig(
+    withConnection(o.saved, o.draft.config),
+    o.settings.device,
+  );
+  o.settings.check(config);
+  const keys = await o.settings.resolve(o.root, config, o.draft.credentials);
+  const budget = await o.quota.of(config, keys.account);
+  o.quota.check(budget);
+  await testDraft(config, keys, o.fetch, o.signal, budget);
 }
 
 /** A stale remote lock removed, once the person confirms its start time;

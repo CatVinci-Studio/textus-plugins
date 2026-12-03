@@ -266,6 +266,9 @@
       "remoteHoldsPlain": "This cloud folder holds plain files synced by Textus. Choose Plain files for it, or a new empty folder for Textus format.",
       "historyPlain": "Cloud History is kept for folders in Textus format. This one holds plain files: use the service's own file versions (Nutstore keeps them).",
       "serviceBusy": "The storage service is refusing requests for now (HTTP {0}): it limits how often an account may ask. Automatic sync waits 5 minutes; Sync now tries at once.",
+      "quotaPaused": "Nutstore limits how many requests an account may send in half an hour: synced {0} of {1} files, continuing at {2}.",
+      "quotaWait": "Nutstore limits how many requests an account may send in half an hour: syncing continues at {0}.",
+      "quotaBlocked": "Nutstore is refusing this account's requests for now (too many in half an hour): syncing continues at {0}.",
       "requestLog": "Request log",
       "requestLogHelp": "Records each request this device sends: its kind, the shape of its path, the answer and the time. No account, key, file name or content. Copy it into a bug report.",
       "copyRequestLog": "Copy Request Log"
@@ -463,6 +466,9 @@
       "remoteHoldsPlain": "这个云端目录里是 Textus 同步的普通文件。请为它选「普通文件」，或换一个新的空目录用 Textus 格式。",
       "historyPlain": "云端历史只用于 Textus 格式的目录。这个目录存的是普通文件：请使用网盘自带的文件历史版本（坚果云有）。",
       "serviceBusy": "存储服务暂时拒绝请求（HTTP {0}）：它限制了账号的请求频率。自动同步会等 5 分钟；点「立即同步」会马上重试。",
+      "quotaPaused": "坚果云限制每个账号半小时内的请求数：已同步 {0}/{1} 个文件，{2} 继续。",
+      "quotaWait": "坚果云限制每个账号半小时内的请求数：{0} 继续同步。",
+      "quotaBlocked": "坚果云暂时拒绝此账号的请求（半小时内请求过多）：{0} 继续同步。",
       "requestLog": "请求日志",
       "requestLogHelp": "记录这台设备发出的每个请求：类型、路径形式、返回结果和耗时。不含账号、密钥、文件名和内容。可复制到问题反馈里。",
       "copyRequestLog": "复制请求日志"
@@ -660,6 +666,9 @@
       "remoteHoldsPlain": "這個雲端目錄裡是 Textus 同步的一般檔案。請為它選「一般檔案」，或換一個新的空目錄用 Textus 格式。",
       "historyPlain": "雲端歷史只用於 Textus 格式的目錄。這個目錄存的是一般檔案：請使用服務自帶的檔案歷史版本（堅果雲有）。",
       "serviceBusy": "儲存服務暫時拒絕請求（HTTP {0}）：它限制了帳號的請求頻率。自動同步會等 5 分鐘；點「立即同步」會馬上重試。",
+      "quotaPaused": "堅果雲限制每個帳號半小時內的請求數：已同步 {0}/{1} 個檔案，{2} 繼續。",
+      "quotaWait": "堅果雲限制每個帳號半小時內的請求數：{0} 繼續同步。",
+      "quotaBlocked": "堅果雲暫時拒絕此帳號的請求（半小時內請求過多）：{0} 繼續同步。",
       "requestLog": "請求記錄",
       "requestLogHelp": "記錄這台裝置送出的每個請求：類型、路徑形式、回應結果和耗時。不含帳號、金鑰、檔名和內容。可複製到問題回報裡。",
       "copyRequestLog": "複製請求記錄"
@@ -857,6 +866,9 @@
       "remoteHoldsPlain": "このクラウドフォルダには Textus が同期したそのままのファイルがあります。「そのままのファイル」を選ぶか、Textus 形式用に新しい空のフォルダを選んでください。",
       "historyPlain": "クラウド履歴は Textus 形式のフォルダだけのものです。このフォルダはそのままのファイルなので、サービス独自のファイル履歴を使ってください（Nutstore にあります）。",
       "serviceBusy": "ストレージサービスが一時的にリクエストを拒否しています（HTTP {0}）。アカウントごとのリクエスト頻度を制限しています。自動同期は 5 分待ちます。「今すぐ同期」はすぐに再試行します。",
+      "quotaPaused": "Nutstore は 30 分間にアカウントが送れるリクエスト数を制限しています：{1} 件中 {0} 件のファイルを同期済み。{2} に続行します。",
+      "quotaWait": "Nutstore は 30 分間にアカウントが送れるリクエスト数を制限しています：{0} に同期を続行します。",
+      "quotaBlocked": "Nutstore がこのアカウントのリクエストを一時的に拒否しています（30 分間のリクエストが多すぎます）：{0} に同期を続行します。",
       "requestLog": "リクエストログ",
       "requestLogHelp": "このデバイスが送る各リクエストの種類、パスの形、応答、所要時間を記録します。アカウント、キー、ファイル名、内容は含みません。不具合の報告に貼り付けられます。",
       "copyRequestLog": "リクエストログをコピー"
@@ -1054,6 +1066,9 @@
       "remoteHoldsPlain": "이 클라우드 폴더에는 Textus가 동기화한 일반 파일이 있습니다. 이 폴더에는 '일반 파일'을 선택하거나, Textus 형식용으로 비어 있는 새 폴더를 고르세요.",
       "historyPlain": "클라우드 기록은 Textus 형식 폴더에만 있습니다. 이 폴더는 일반 파일이므로 서비스 자체의 파일 버전 기록을 사용하세요(Nutstore에 있습니다).",
       "serviceBusy": "저장소 서비스가 지금은 요청을 거부하고 있습니다(HTTP {0}). 계정의 요청 빈도를 제한하기 때문입니다. 자동 동기화는 5분 기다리고, '지금 동기화'는 바로 다시 시도합니다.",
+      "quotaPaused": "Nutstore는 계정이 30분 동안 보낼 수 있는 요청 수를 제한합니다: 파일 {1}개 중 {0}개 동기화됨, {2}에 계속합니다.",
+      "quotaWait": "Nutstore는 계정이 30분 동안 보낼 수 있는 요청 수를 제한합니다: {0}에 동기화를 계속합니다.",
+      "quotaBlocked": "Nutstore가 지금 이 계정의 요청을 거부하고 있습니다(30분 동안 요청이 너무 많음): {0}에 동기화를 계속합니다.",
       "requestLog": "요청 로그",
       "requestLogHelp": "이 기기가 보내는 각 요청의 종류, 경로 형태, 응답, 걸린 시간을 기록합니다. 계정, 키, 파일 이름, 내용은 담지 않습니다. 버그 신고에 붙여 넣으세요.",
       "copyRequestLog": "요청 로그 복사"
@@ -1251,6 +1266,9 @@
       "remoteHoldsPlain": "Esta carpeta en la nube tiene archivos tal cual sincronizados por Textus. Elige Archivos tal cual para ella, o una carpeta nueva y vacía para el formato de Textus.",
       "historyPlain": "El historial en la nube es para carpetas en formato de Textus. Esta tiene archivos tal cual: usa las versiones de archivo del propio servicio (Nutstore las guarda).",
       "serviceBusy": "El servicio de almacenamiento rechaza solicitudes por ahora (HTTP {0}): limita la frecuencia con que una cuenta puede pedir. La sincronización automática espera 5 minutos; Sincronizar ahora lo intenta de inmediato.",
+      "quotaPaused": "Nutstore limita cuántas solicitudes puede enviar una cuenta en media hora: {0} de {1} archivos sincronizados; continúa a las {2}.",
+      "quotaWait": "Nutstore limita cuántas solicitudes puede enviar una cuenta en media hora: la sincronización continúa a las {0}.",
+      "quotaBlocked": "Nutstore rechaza por ahora las solicitudes de esta cuenta (demasiadas en media hora): la sincronización continúa a las {0}.",
       "requestLog": "Registro de solicitudes",
       "requestLogHelp": "Anota cada solicitud que envía este dispositivo: su tipo, la forma de su ruta, la respuesta y el tiempo. Sin cuenta, clave, nombres de archivo ni contenido. Cópialo en un informe de error.",
       "copyRequestLog": "Copiar registro de solicitudes"
@@ -1448,6 +1466,9 @@
       "remoteHoldsPlain": "Ce dossier du cloud contient des fichiers tels quels synchronisés par Textus. Choisissez Fichiers tels quels pour lui, ou un nouveau dossier vide pour le format Textus.",
       "historyPlain": "L’historique dans le cloud est réservé aux dossiers au format Textus. Celui-ci contient des fichiers tels quels : utilisez les versions de fichiers du service (Nutstore les garde).",
       "serviceBusy": "Le service de stockage refuse les requêtes pour l’instant (HTTP {0}) : il limite la fréquence des demandes d’un compte. La synchro automatique attend 5 minutes ; Synchroniser maintenant réessaie tout de suite.",
+      "quotaPaused": "Nutstore limite le nombre de requêtes qu'un compte peut envoyer en une demi-heure : {0} fichiers sur {1} synchronisés, reprise à {2}.",
+      "quotaWait": "Nutstore limite le nombre de requêtes qu'un compte peut envoyer en une demi-heure : la synchronisation reprend à {0}.",
+      "quotaBlocked": "Nutstore refuse pour l'instant les requêtes de ce compte (trop nombreuses en une demi-heure) : la synchronisation reprend à {0}.",
       "requestLog": "Journal des requêtes",
       "requestLogHelp": "Note chaque requête envoyée par cet appareil : son type, la forme de son chemin, la réponse et la durée. Ni compte, ni clé, ni nom de fichier, ni contenu. À copier dans un signalement de bug.",
       "copyRequestLog": "Copier le journal des requêtes"
@@ -1645,6 +1666,9 @@
       "remoteHoldsPlain": "Dieser Cloud-Ordner enthält normale Dateien, die Textus synchronisiert. Wähle dafür Normale Dateien, oder einen neuen leeren Ordner für das Textus-Format.",
       "historyPlain": "Den Cloud-Verlauf gibt es für Ordner im Textus-Format. Dieser enthält normale Dateien: Nutze die Dateiversionen des Dienstes (Nutstore hat sie).",
       "serviceBusy": "Der Speicherdienst lehnt gerade Anfragen ab (HTTP {0}): Er begrenzt, wie oft ein Konto anfragen darf. Automatische Synchronisierung wartet 5 Minuten; Jetzt synchronisieren versucht es sofort.",
+      "quotaPaused": "Nutstore begrenzt, wie viele Anfragen ein Konto in einer halben Stunde senden darf: {0} von {1} Dateien synchronisiert, weiter um {2}.",
+      "quotaWait": "Nutstore begrenzt, wie viele Anfragen ein Konto in einer halben Stunde senden darf: Die Synchronisierung geht um {0} weiter.",
+      "quotaBlocked": "Nutstore lehnt die Anfragen dieses Kontos vorerst ab (zu viele in einer halben Stunde): Die Synchronisierung geht um {0} weiter.",
       "requestLog": "Anfrageprotokoll",
       "requestLogHelp": "Hält jede Anfrage dieses Geräts fest: Art, Form des Pfads, Antwort und Dauer. Kein Konto, kein Schlüssel, keine Dateinamen, kein Inhalt. Zum Kopieren in einen Fehlerbericht.",
       "copyRequestLog": "Anfrageprotokoll kopieren"
@@ -1842,6 +1866,9 @@
       "remoteHoldsPlain": "В этой облачной папке обычные файлы, которые синхронизирует Textus. Выберите для неё «Обычные файлы» или новую пустую папку для формата Textus.",
       "historyPlain": "Облачная история есть только у папок в формате Textus. Здесь обычные файлы: пользуйтесь версиями файлов самого сервиса (у Nutstore они есть).",
       "serviceBusy": "Хранилище сейчас отклоняет запросы (HTTP {0}): оно ограничивает частоту запросов аккаунта. Автосинхронизация подождёт 5 минут; «Синхронизировать» попробует сразу.",
+      "quotaPaused": "Nutstore ограничивает число запросов от аккаунта за полчаса: синхронизировано {0} из {1} файлов, продолжение в {2}.",
+      "quotaWait": "Nutstore ограничивает число запросов от аккаунта за полчаса: синхронизация продолжится в {0}.",
+      "quotaBlocked": "Nutstore пока отклоняет запросы этого аккаунта (слишком много за полчаса): синхронизация продолжится в {0}.",
       "requestLog": "Журнал запросов",
       "requestLogHelp": "Записывает каждый запрос этого устройства: вид, форму пути, ответ и время. Без аккаунта, ключей, имён файлов и содержимого. Его можно скопировать в отчёт об ошибке.",
       "copyRequestLog": "Копировать журнал запросов"
@@ -2039,6 +2066,9 @@
       "remoteHoldsPlain": "Esta pasta na nuvem tem arquivos como são, sincronizados pelo Textus. Escolha Arquivos como são para ela, ou uma pasta nova e vazia para o formato do Textus.",
       "historyPlain": "O histórico na nuvem é para pastas no formato do Textus. Esta tem arquivos como são: use as versões de arquivo do próprio serviço (o Nutstore as guarda).",
       "serviceBusy": "O serviço de armazenamento está recusando pedidos por ora (HTTP {0}): ele limita a frequência de pedidos de uma conta. A sincronização automática espera 5 minutos; Sincronizar agora tenta na hora.",
+      "quotaPaused": "O Nutstore limita quantas solicitações uma conta pode enviar em meia hora: {0} de {1} arquivos sincronizados, continua às {2}.",
+      "quotaWait": "O Nutstore limita quantas solicitações uma conta pode enviar em meia hora: a sincronização continua às {0}.",
+      "quotaBlocked": "O Nutstore está recusando por enquanto as solicitações desta conta (muitas em meia hora): a sincronização continua às {0}.",
       "requestLog": "Registro de pedidos",
       "requestLogHelp": "Anota cada pedido que este dispositivo envia: o tipo, a forma do caminho, a resposta e o tempo. Sem conta, chave, nome de arquivo ou conteúdo. Copie-o num relato de bug.",
       "copyRequestLog": "Copiar registro de pedidos"

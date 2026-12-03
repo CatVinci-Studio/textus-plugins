@@ -187,6 +187,9 @@ export interface Result {
    *  are. Absent from results saved before 0.8.1. */
   tooLarge?: string[];
   unchanged: number;
+  /** Stopped for the service's request budget (budget.ts): files in step
+   *  so far, of all; the rest follows when the budget allows. */
+  paused?: [number, number];
 }
 export class SyncError extends Error {
   constructor(
