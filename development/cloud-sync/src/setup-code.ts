@@ -13,6 +13,7 @@ const PREFIX = "textus-sync:1:";
 type Carried = Pick<
   Config,
   | "provider"
+  | "layout"
   | "endpoint"
   | "region"
   | "bucket"
@@ -42,6 +43,7 @@ function fromBase64Url(text: string) {
 export function setupCode(config: Config): string {
   const carried: Carried = {
     provider: config.provider,
+    layout: config.layout,
     endpoint: config.endpoint,
     region: config.region,
     bucket: config.bucket,
@@ -69,6 +71,8 @@ export function readSetupCode(text: string): Carried | null {
   if (!PROVIDERS.includes(p.provider as Config["provider"])) return null;
   return {
     provider: p.provider as Config["provider"],
+    // A code from before 0.12 is a folder in Textus's format.
+    layout: p.layout === "plain" ? "plain" : "chunks",
     endpoint: field("endpoint"),
     region: field("region"),
     bucket: field("bucket"),

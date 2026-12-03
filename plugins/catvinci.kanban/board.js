@@ -32,6 +32,19 @@
       api.postMessage({ type: "save", text: md.serialize(board) });
     }, 300);
   }
+  /** What waits out the save delay, sent now. */
+  function flush() {
+    if (!timer) return;
+    clearTimeout(timer);
+    timer = 0;
+    api.postMessage({ type: "save", text: md.serialize(board) });
+  }
+  // Closed, or out of sight, within the save delay: the last move still
+  // goes (Textus 1.13 waits for it on close; older Textus has pagehide).
+  if (api.onWillClose) api.onWillClose(flush);
+  window.addEventListener("pagehide", flush);
+  document.addEventListener("visibilitychange", () => document.hidden && flush());
+
   function changed() {
     render();
     save();

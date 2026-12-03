@@ -1,271 +1,17 @@
+import { expect, test, type Page } from "@playwright/test";
 import {
-  expect,
-  test,
-  type Browser,
-  type FrameLocator,
-  type Page,
-} from "@playwright/test";
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
-import { resolve } from "node:path";
-import JSZip from "jszip";
-
-const plugin = resolve("plugins/catvinci.cloud-sync");
-const syncPassword = "test-only encrypted workspace passphrase";
-const current = JSON.parse(
-  readFileSync(`${plugin}/textus-plugin.json`, "utf8"),
-);
-const zip = await JSZip.loadAsync(
-  readFileSync(`dist/${current.id}-${current.version}.zip`),
-);
-const manifest = JSON.parse(
-  await zip.file("textus-plugin.json")!.async("string"),
-);
-const files = Object.fromEntries(
-  await Promise.all(
-    Object.values(zip.files)
-      .filter((file) => !file.dir)
-      .map(async (file) => [file.name, await file.async("string")]),
-  ),
-);
-
-async function evidence(page: Page, name: string, focus = "header") {
-  if (process.env.CAPTURE_EVIDENCE !== "1") return;
-  const browser = test.info().project.name;
-  const directory = resolve("docs/cloud-sync/screenshots");
-  mkdirSync(directory, { recursive: true });
-  writeFileSync(
-    resolve(directory, `${browser}-version.txt`),
-    `${page.context().browser()!.version()}\n`,
-  );
-  if (browser !== "webkit") return;
-  await page
-    .frameLocator(".plugin-webview-frame")
-    .locator(focus)
-    .evaluate((element) => element.scrollIntoView({ block: "start" }));
-  await page.screenshot({ path: resolve(directory, `${name}-${browser}.png`) });
-}
-
-interface Request {
-  url: string;
-  method: string;
-  headers: Record<string, string>;
-  body?: string;
-  bodyBase64?: boolean;
-}
-class Remote {
-  files = new Map<string, Buffer>();
-  failure: number | null = null;
-  /** Each request waits for it while set. */
-  held: Promise<void> | null = null;
-  methods: string[] = [];
-  paths: string[] = [];
-  async request(req: Request) {
-    const path = new URL(req.url).pathname,
-      method = req.method;
-    await this.held;
-    this.methods.push(method);
-    this.paths.push(path);
-    const headers = Object.fromEntries(
-      Object.entries(req.headers).map(([k, v]) => [k.toLowerCase(), v]),
-    );
-    const body = Buffer.from(
-      req.body ?? "",
-      req.bodyBase64 ? "base64" : "utf8",
-    );
-    const response = (status: number, data: Buffer = Buffer.alloc(0)) => ({
-      status,
-      headers: {},
-      body: data.toString("base64"),
-    });
-    if (this.failure) return response(this.failure);
-    // Every folder already exists, as MKCOL's 405 says.
-    if (method === "MKCOL") return response(405);
-    if (method === "PROPFIND") return response(207);
-    if (method === "GET" || method === "HEAD")
-      return response(
-        this.files.has(path) ? 200 : 404,
-        method === "GET" ? this.files.get(path) : undefined,
-      );
-    if (method === "PUT") {
-      if (headers["if-none-match"] === "*" && this.files.has(path))
-        return response(412);
-      this.files.set(path, body);
-      return response(201);
-    }
-    if (method === "MOVE") {
-      const destination = new URL(headers.destination).pathname;
-      if (headers.overwrite === "F" && this.files.has(destination))
-        return response(409);
-      this.files.set(destination, this.files.get(path)!);
-      this.files.delete(path);
-      return response(201);
-    }
-    if (method === "DELETE") {
-      this.files.delete(path);
-      return response(204);
-    }
-    return response(405);
-  }
-}
-async function emit(page: Page, name: string, payload?: string) {
-  await page.evaluate(
-    ({ name, payload }) => {
-      const w = window as unknown as {
-        __devEmitTauriEvent: (name: string, payload?: string) => void;
-      };
-      w.__devEmitTauriEvent(name, payload);
-    },
-    { name, payload },
-  );
-}
-async function open(
-  page: Page,
-  remote: Remote,
-  initial: Record<string, string>,
-  language = "en",
-  plugin = manifest,
-) {
-  await page.addInitScript(
-    ({ manifest, files, initial, language }) => {
-      if (window.top !== window) return;
-      const w = window as unknown as Record<string, unknown>;
-      w.__devPlugins = [
-        {
-          id: manifest.id,
-          dir: `/plugins/${manifest.id}`,
-          manifest: JSON.stringify(manifest),
-          dev: false,
-          files,
-        },
-      ];
-      w.__devPluginState = {
-        allOn: true,
-        plugins: {
-          [manifest.id]: { enabled: true, granted: manifest.permissions },
-        },
-      };
-      w.__devFs = initial;
-      w.__devPickFolder = "/work/notes";
-      localStorage.setItem(
-        "catvinci-settings",
-        JSON.stringify({
-          language,
-          languageChosen: true,
-          onboardingShown: true,
-        }),
-      );
-    },
-    { manifest: plugin, files, initial, language },
-  );
-  await page.exposeFunction("fixtureCloudRequest", (request: Request) =>
-    remote.request(request),
-  );
-  await page.goto("/");
-  await page.locator('[data-active-tab="true"] .ProseMirror').waitFor();
-  await page.evaluate(() => {
-    const w = window as unknown as {
-      __TAURI_INTERNALS__: {
-        invoke: (
-          name: string,
-          args?: Record<string, unknown>,
-        ) => Promise<unknown>;
-      };
-      fixtureCloudRequest: (request: unknown) => Promise<unknown>;
-    };
-    const original = w.__TAURI_INTERNALS__.invoke;
-    w.__TAURI_INTERNALS__.invoke = (name, args) =>
-      name === "plugin_http"
-        ? w.fixtureCloudRequest(args?.request)
-        : original(name, args);
-  });
-  // A phone opens folders by the system's picker, not the app's menu.
-  if (plugin === manifest) await emit(page, "menu-open-folder");
-  else await emit(page, "menu-open-recent-folder", "/work/notes");
-  await expect(page.locator(".sidebar .tree-root-label")).toHaveText("notes");
-  await emit(page, "menu-plugin-command", `${manifest.id}.open`);
-  const panel = page.frameLocator(".plugin-webview-frame");
-  await expect(panel.locator("#provider-pick")).toBeEnabled();
-  return panel;
-}
-
-/** The service picked from the page's menu, drawn by Textus over it. */
-async function pickProvider(
-  page: Page,
-  provider: "s3" | "webdav" | "nutstore",
-  language = "en",
-) {
-  const strings = (manifest as { l10n: Record<string, Record<string, string>> })
-    .l10n[language];
-  const label = { [provider]: strings[provider] };
-  await page
-    .frameLocator(".plugin-webview-frame")
-    .locator("#provider-pick")
-    .click();
-  await page
-    .getByRole("menuitemradio", { name: label[provider] })
-    .or(page.getByRole("menuitem", { name: label[provider] }))
-    .first()
-    .click();
-  // The pick clears the sign-in fields as it lands: type after it.
-  await expect(
-    page.frameLocator(".plugin-webview-frame").locator("#provider-name"),
-  ).toHaveText(label[provider]);
-}
-/** Encryption is a switch, off for a new connection: the password fields
- *  show once it is on. */
-async function encryptOn(panel: FrameLocator) {
-  const on = panel.locator("#encrypt");
-  if ((await on.isVisible()) && !(await on.isChecked())) await on.check();
-}
-async function configure(
-  page: Page,
-  provider: "s3" | "webdav" | "nutstore",
-  password = syncPassword,
-  enter = false,
-) {
-  const panel = page.frameLocator(".plugin-webview-frame");
-  await pickProvider(page, provider);
-  if (provider !== "nutstore")
-    await panel.locator("#endpoint").fill("https://fixture.invalid/dav");
-  if (provider === "s3") await panel.locator("#bucket").fill("test-bucket");
-  await panel.locator("#account").fill("fixture-account");
-  await panel.locator("#secret").fill("fixture-secret");
-  await encryptOn(panel);
-  await panel.locator("#sync-password").fill(password);
-  await panel.locator("#confirm-password").fill(password);
-  if (enter) await panel.locator("#confirm-password").press("Enter");
-  else await panel.locator("#save").click();
-  // Saved, the connection is a card: the account shown only by its start.
-  await expect(panel.locator("#connected")).toBeVisible();
-  await expect(panel.locator("#c-account")).toHaveText("fixt••••");
-  await expect(panel.locator("#secret")).toHaveValue("");
-  await expect(panel.locator("#sync-password")).toHaveValue("");
-  await expect(panel.locator("#confirm-password")).toHaveValue("");
-  await expect(panel.locator("#sync")).toBeEnabled();
-  return panel;
-}
-async function sync(page: Page) {
-  const panel = page.frameLocator(".plugin-webview-frame");
-  await panel.locator("#sync").click();
-  await expect(panel.locator("#status")).toContainText(
-    /Synced|No changes|同步完成|所有文件已同步/,
-  );
-  await expect(panel.locator("#sync")).toBeEnabled();
-}
-async function device(
-  browser: Browser,
-  baseURL: string,
-  remote: Remote,
-  docs: Record<string, string>,
-) {
-  const context = await browser.newContext({
-    baseURL,
-    viewport: { width: 1180, height: 820 },
-  });
-  const page = await context.newPage();
-  await open(page, remote, docs);
-  return { context, page };
-}
+  Remote,
+  configure,
+  device,
+  encryptOn,
+  evidence,
+  manifest,
+  open,
+  pickLayout,
+  pickProvider,
+  sync,
+  syncPassword,
+} from "./harness";
 
 for (const provider of ["s3", "webdav", "nutstore"] as const) {
   test(`${provider}: the packaged plugin saves secrets, connects, and syncs through Textus's sandbox`, async ({
@@ -277,7 +23,10 @@ for (const provider of ["s3", "webdav", "nutstore"] as const) {
     await open(page, remote, { "/work/notes/note.md": "# Hello from Textus" });
     const panel = await configure(page, provider);
     await panel.locator("#test-saved").click();
-    await expect(panel.locator("#status")).toContainText("Connection passed");
+    // Nutstore's requests go one at a time, 200 ms apart.
+    await expect(panel.locator("#status")).toContainText("Connection passed", {
+      timeout: 30_000,
+    });
     await sync(page);
     await evidence(page, `${provider}-sync-success`);
     expect(
@@ -361,6 +110,7 @@ test("configuration errors preserve input and Chinese UI fits narrow and dark vi
     "zh",
   );
   await pickProvider(page, "nutstore", "zh");
+  await pickLayout(page, "chunks", "zh");
   await expect(panel.locator("#endpoint")).toHaveValue(
     "https://dav.jianguoyun.com/dav",
   );
@@ -372,7 +122,9 @@ test("configuration errors preserve input and Chinese UI fits narrow and dark vi
   await panel.locator("#prefix").fill("textus/笔记");
   // A connection tests as typed, before it is saved, and stays unsaved.
   await panel.locator("#test").click();
-  await expect(panel.locator("#status")).toContainText("连接测试通过");
+  await expect(panel.locator("#status")).toContainText("连接测试通过", {
+    timeout: 30_000,
+  });
   await expect(panel.locator("#connected")).toBeHidden();
   await expect(panel.locator("#secret")).toHaveValue("fixture-secret");
   await panel.locator("#prefix").fill("../unsafe");
@@ -547,6 +299,7 @@ test("password confirmation errors retain input and an old plaintext directory i
   const remote = new Remote();
   const panel = await open(page, remote, { "/work/notes/note.md": "private" });
   await pickProvider(page, "webdav");
+  await pickLayout(page, "chunks");
   await panel.locator("#endpoint").fill("https://fixture.invalid/dav");
   await panel.locator("#account").fill("fixture-account");
   await panel.locator("#secret").fill("fixture-secret");
@@ -591,10 +344,14 @@ test("the connection card fits a narrow panel in German, the longest words", asy
   await panel.locator("#save").click();
   await expect(panel.locator("#connected")).toBeVisible();
   await page.setViewportSize({ width: 560, height: 780 });
-  const [content, view] = await panel
-    .locator("body")
-    .evaluate((body) => [body.scrollWidth, body.clientWidth]);
-  expect(content).toBeLessThanOrEqual(view);
+  // Measured once the panel has settled at its new width.
+  await expect
+    .poll(() =>
+      panel
+        .locator("body")
+        .evaluate((body) => body.scrollWidth - body.clientWidth),
+    )
+    .toBeLessThanOrEqual(0);
 });
 
 /** As on an iPhone, with the plugin offered there (its manifest says so

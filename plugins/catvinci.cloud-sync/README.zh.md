@@ -34,6 +34,21 @@
 - **iCloud 云盘**：那里的文件夹已经由 iCloud 同步。云同步会提示一句，照样能用，但一个文件夹只用一种方式同步。
 - **安卓**：先允许 Textus 访问所有文件，再打开文件夹；没有这个权限时打开的文件夹无法同步。
 
+## 普通文件或 Textus 格式
+
+连接里的 **云端目录格式** 决定云端怎么存放你的文件夹：
+
+- **普通文件**（新建的 WebDAV 和坚果云连接默认用它）：文件和文件夹原样存放，坚果云网页端、坚果云自己的应用和其他 WebDAV 工具都能直接看到笔记。在那边做的修改会随下次同步回来：云同步拿每个文件的 ETag（没有就用大小和时间）跟上次看到的比，变了就读一遍文件，弄清改了什么。冲突副本、删除（进服务自己的回收站）和重命名（云端用 `MOVE`）都和 Textus 格式一样。在 WebDAV 服务器上，文件先写在旁边再移过去，别人不会读到写了一半的文件；在坚果云上直接写入原位置，这样坚果云自己的文件历史版本得以保留。做不到的：端到端加密和云端历史（请用服务自带的文件历史版本）。每次同步都要列一遍目录，每个文件夹一次请求；没有变化时就只发这些，也不加锁。同步正在写某个文件的那几秒里，别的应用对同一文件的修改可能被覆盖，坚果云的文件历史版本里还能找回。云同步会在那里放一个小的隐藏文件夹 `.textus-sync/`：存放锁，以及每个文件的 ETag 对应什么内容的记录，这样新加入的设备不用下载它已经有的文件。
+- **Textus 格式**（S3 默认用它，0.12 之前建的连接都保持它）：文件按内容分块存放，旧版本留在云端历史里，可选端到端加密；只有 Textus 能读。
+
+云端目录不会被转换：要换格式，请选一个新的空远端目录。一种格式的目录在另一种格式下会被拒绝。
+
+## 坚果云
+
+坚果云按账号计算请求次数：免费账号每 30 分钟 600 次（付费账号 1500 次）。超出后的请求一律被拒（HTTP 503，`BlockedTemporarily`），直到这半小时过去。云同步在本机按账号记下自己的请求，保持在 550 次以内：快到时就不再开始新的传输，记下已完成的部分并在状态里说明，例如“已同步 420/1300 个文件，14:35 继续”。半小时腾出额度后会自动继续，重启后也一样；这期间点「立即同步」会显示何时继续，而不是报错。所以很大的首次同步会分步进行，每半小时约 500 个文件。如果坚果云仍然封了账号（别的设备或应用用掉了额度），云同步会立刻停下，等满半小时再继续。每个改动的文件大约花 1 次请求，每个列出的文件夹再加 1 次；请求一次只发一个、间隔 200 毫秒。
+
+**恢复 › 请求日志** 记录这台设备发出的每个请求：类型、路径形式（`<folder>/<name>/<name>.md`）、返回结果和耗时；不含账号、密钥、文件名和内容。打开它，同步一次，点 **复制请求日志**，贴到问题反馈里即可。
+
 ## 云端历史
 
 每次同步替换或删除文件时，之前的内容会留在远端目录。在文件上右键选 **云端历史版本…**，
@@ -80,7 +95,7 @@ core-plugins、types 这几个 `.json`）；`workspace.json` 这类每台设备�
   这次同步的其余部分照常完成。
 - 在标签页中打开的文件不会被删除或重命名，关闭后重新同步。
 - 依赖删除同步前请把所有设备更新到 0.4：旧版会把别处删除的文件传回来。
-- 单文件上限 128 MiB，不同步空目录；远端目录保存的是插件格式，不是文件镜像。
+- 单文件上限 128 MiB，不同步空目录；Textus 格式的远端目录保存的是插件格式，不是文件原样（见「普通文件或 Textus 格式」）。
 
 ## 每次同步的请求数
 
@@ -90,12 +105,12 @@ core-plugins、types 这几个 `.json`）；`workspace.json` 这类每台设备�
 | 同步内容                        | S3  | WebDAV／坚果云 |
 | ------------------------------- | --- | -------------- |
 | 没有变化                        | 3   | 3              |
-| 改了一个文档（一个 2 MiB 分块） | 18  | 20             |
-| 删了一个文件                    | 20  | 22             |
+| 改了一个文档（一个 2 MiB 分块） | 15  | 16             |
+| 删了一个文件                    | 16  | 17             |
 
 两边都没变化时，同步只读一下云端当前的版本号，不加锁。每多一个变化的分块只加
 1 次：分块直接上传一次，不先问在不在，也不读回来（分块按内容命名，每次下载都会
-逐块校验）。WebDAV 上分块要放进还没有的文件夹时多 2 次（被拒的上传和建文件夹）。保存触发的同步会等保存
+逐块校验）。WebDAV 上分块要放进还没有的文件夹时多 1 次（建文件夹；每次同步另有一次列出上层文件夹）。保存触发的同步会等保存
 停下 5 秒，再按 **同步延迟**（不延迟到 10 分钟）等一会儿：新连的坚果云默认 3 分钟
 （坚果云按账号限制请求次数），S3 和 WebDAV 默认 0。服务器忙（429、503）时所有请求一起
 暂停；服务器要求等待时状态栏显示「正在等服务器」和秒数，最多等 60 秒。要求等更久时，
@@ -167,6 +182,7 @@ core-plugins、types 这几个 `.json`）；`workspace.json` 这类每台设备�
 
 ## 更新日志
 
+- **0.12.0** - Nutstore works again: its HTTP 503 meant the account's quota (600 requests in 30 minutes) was spent, as a test on a real account showed. Cloud Sync now counts its requests per account and pauses before the quota, then goes on by itself when the half hour frees ("synced 420 of 1,300 files, continuing at 14:35"), so a big first sync proceeds in steps instead of failing; a block that comes anyway stops every request at once and is waited out. Syncs send about half the requests: about one per changed file plus one per folder (a first sync of 300 plain files: 321 instead of 628), one request at a time, 200 ms apart. **Plain files**, the new default for WebDAV and Nutstore connections, keeps the cloud folder as your files and folders, readable in Nutstore's web app and any other app; edits made there sync back, and a sync with nothing changed costs one listing. It has no end-to-end encryption or Cloud History. Existing connections keep their format; nothing is converted. **Recovery › Request log** records the requests a device sends (no names, keys or content) to copy into a bug report. A lock taken on WebDAV costs one request less.
 - **0.11.0** - A WebDAV or S3-compatible server can have a plain `http://` address, such as a NAS at home: a line under the address warns that the password and files then travel unencrypted. An `http://` address is never changed to `https://`, and a redirect from `https://` to `http://` is refused. `http://` addresses need Textus 1.4.9 or newer; an older Textus refuses them with a message, and `https://` addresses work as before.
 - **0.10.0** - On iPhone, iPad and Android phones (Textus 1.4.7 or later): it syncs when the folder opens, when you come back to Textus and after you save, never in the background. **Copy Setup Code** carries a connection to another device without its account, keys or password. Disconnecting forgets the folder's sync record too, so connecting again starts with a first sync, which deletes nothing.
 - **0.8.1** - A file over 128 MiB no longer stops the whole sync: it stays where it is on every device and is listed under the status. A conflict copy opens from the page with a click. Ready for phones, not offered there yet: a sync when a folder opens and when you come back to Textus, none in the background; settings that survive an iPhone update; a smaller largest file and fewer transfers at once; deleted files kept in "Sync trash/" where there is no system Trash.

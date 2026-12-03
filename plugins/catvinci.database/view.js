@@ -7,9 +7,12 @@
 (function () {
   "use strict";
   const api = acquireTextusApi();
-  /** Rows drawn at first, and again each time the list is scrolled to its
-   *  end, when the view sets no limit of its own. */
+  /** In a tab of its own: rows drawn at first, and again each time the list
+   *  is scrolled to its end, when the view sets no limit of its own. */
   const PAGE = 25;
+  /** In a document: rows shown before "Show N more", when the view sets no
+   *  limit of its own. */
+  const FIRST = 10;
   const TYPES = ["text", "number", "select", "tags", "date", "checkbox", "url"];
   const TYPE_ICONS = { text: "text", number: "number", select: "select", tags: "multi", date: "date", checkbox: "checkbox", url: "url" };
   // The order tones are given in (design standard 3.4).
@@ -20,6 +23,9 @@
   const keep = () => api.setState(state);
   /** How many rows scrolling has let through, past the first page. */
   let more = 0;
+  /** "Show N more" pressed: every row, in a document. */
+  let all = false;
+  const inTab = () => document.body.classList.contains("in-tab");
   /** A field being typed in: the view waits for it before drawing again. */
   let editing = false;
   let stale = false;
@@ -147,10 +153,13 @@
     const th = (key) => {
       const node = el("th", { tabindex: "0", "data-key": key, onclick: (e) => columnMenu(e.currentTarget, key) },
         icon(TYPE_ICONS[typeOf(key)]), label(key), sorted(key), resizer(key));
-      // A column but the title is dragged along the head, or by its grip, to a new place.
+      // A column but the title is dragged by its grip, the pill on its head,
+      // to a new place; the head itself is clicked for its menu.
       if (key !== "name") {
-        node.append(el("span", { class: "tx-table-grip tx-table-grip-col", "aria-hidden": "true" }));
-        node.addEventListener("pointerdown", (e) => moveColumn(e, node, key));
+        const grip = el("span", { class: "tx-table-grip tx-table-grip-col", "aria-hidden": "true" });
+        grip.addEventListener("click", (e) => e.stopPropagation());
+        grip.addEventListener("pointerdown", (e) => moveColumn(e, node, key));
+        node.append(grip);
       }
       return node;
     };
@@ -168,94 +177,12 @@
     return el("div", null, frame);
   }
 
-  /** Every cell of column `key` `px` wide, its text cut short to fit. */
-  function sizeColumn(frame, key, px) {
-    const cells = frame.querySelectorAll('[data-key="' + CSS.escape(key) + '"]');
-    for (const c of cells) {
-      c.style.width = c.style.minWidth = c.style.maxWidth = px ? px + "px" : "";
-      c.classList.toggle("sized", !!px);
-    }
-  }
-
-  /** The handle at a column head's right edge: dragged, the column's width,
-   *  kept in the base (columnSize); a double click, back to where it started. */
-  function resizer(key) {
-    const handle = el("span", { class: "col-resize", "aria-label": s("columnWidth") });
-    handle.addEventListener("click", (e) => e.stopPropagation());
-    handle.addEventListener("dblclick", (e) => {
-      e.stopPropagation();
-      setSpec({ width: { key: key, px: 0 } });
-    });
-    // Not the column's own drag by its head.
-    handle.addEventListener("pointerdown", (e) => e.stopPropagation());
-    window.textus.resizeHandle(handle, {
-      min: MIN_COLUMN,
-      get: () => handle.parentElement.getBoundingClientRect().width,
-      set: (px) => sizeColumn(handle.closest(".tx-table-frame"), key, Math.round(px)),
-      done: (px) => setSpec({ width: { key: key, px: Math.round(px) } }),
-    });
-    return handle;
-  }
-  const MIN_COLUMN = 64;
-
-  /** A column dragged by its head among the others, as the sidebar's tabs
-   *  are: the column itself lifts and follows the pointer, the ones it
-   *  passes slide aside; letting go keeps the order in the view. */
-  function moveColumn(e, node, key) {
-    if (e.target.closest(".col-resize")) return;
-    const frame = node.closest(".tx-table-frame");
-    const cells = (k) => frame.querySelectorAll('[data-key="' + CSS.escape(k) + '"]');
-    const order = data.columns.slice();
-    let slots = [];
-    let at = order.indexOf(key);
-    // A page drawn in a zoomed document: the pointer moves in screen
-    // pixels, the cells in the page's.
-    let zoom = 1;
-    const place = (k, dx, lifted) => {
-      for (const c of cells(k)) {
-        c.style.transform = dx ? "translateX(" + dx + "px)" : "";
-        c.classList.toggle("tx-cell-lifted", lifted);
-      }
-    };
-    drag.track(e, {
-      start: () => {
-        // Where each column sits before anything moves.
-        slots = order.map((k) => {
-          const r = cells(k)[0].getBoundingClientRect();
-          return { key: k, left: r.left, middle: r.left + r.width / 2, width: r.width };
-        });
-        zoom = node.getBoundingClientRect().width / node.offsetWidth || 1;
-        frame.classList.add("tx-making-room");
-      },
-      move: (x) => {
-        const from = order.indexOf(key);
-        const me = slots[from];
-        const dx = (x - e.clientX) / zoom;
-        const middle = me.middle + x - e.clientX;
-        at = from;
-        slots.forEach((s, i) => {
-          if (i < from && middle < s.middle) at = Math.min(at, i);
-          if (i > from && middle > s.middle) at = Math.max(at, i);
-        });
-        // The others slide aside into the room it leaves, as the sidebar's icons do.
-        slots.forEach((s, i) => {
-          if (i === from) return place(s.key, dx, true);
-          const room = me.width / zoom;
-          const shift = i >= at && i < from ? room : i <= at && i > from ? -room : 0;
-          place(s.key, shift, false);
-        });
-      },
-      end: (_x, _y, dropped) => {
-        frame.classList.remove("tx-making-room");
-        for (const k of order) place(k, 0, false);
-        const from = order.indexOf(key);
-        if (!dropped || at === from) return render();
-        const next = order.filter((c) => c !== key);
-        next.splice(at, 0, key);
-        setSpec({ columns: next });
-      },
-    });
-  }
+  const { sizeColumn, resizer, moveColumn } = databaseColumns({
+    el, s, setSpec, render,
+    get data() {
+      return data;
+    },
+  });
 
   /** A page's title: click to rename it, the arrow beside it to open it. */
   function titleCell(row) {
@@ -269,30 +196,11 @@
   }
 
   const { DATE, dateInput } = databaseDates({ el, icon, s });
-
-  /** `td` as a field holding `value`; `commit(text)` on Enter or leaving. */
-  function editInline(td, value, kind, commit) {
-    const text = value === undefined || value === null ? "" : String(value);
-    const input = kind === "date" ? dateInput({ class: "tx-inline-input cell-input", value: text }) : el("input", { type: kind, class: "tx-inline-input cell-input", value: text });
-    let done = false;
-    editing = true;
-    const finish = (keep) => {
-      if (done) return;
-      done = true;
-      editing = false;
-      const typed = input.value.trim();
-      // Not a date: the cell keeps what it had.
-      const valid = kind !== "date" || typed === "" || DATE.test(typed);
-      const changed = keep && valid && typed !== String(value ?? "");
-      if (changed) commit(input.value.trim());
-      if (!changed || stale) render();
-    };
-    window.inlineField(input, finish);
-    td.replaceChildren(input);
-    input.focus();
-    if (kind === "text" || kind === "date") input.select();
-    if (input.openMonth) input.openMonth();
-  }
+  const { editInline, closeEdit } = databaseCellEdit({
+    el, render, isFormula, DATE, dateInput,
+    setEditing: (on) => (editing = on),
+    isStale: () => stale,
+  });
 
   function cell(row, key) {
     const type = typeOf(key);
@@ -303,6 +211,13 @@
     if (whole) td.title = whole;
     const set = (next) => post({ type: "set", rel: row.rel, key, value: next });
     if (isFormula(key)) return td;
+    // Reached by Tab: Enter opens it as a click does.
+    td.addEventListener("keydown", (e) => {
+      if (e.key === "Enter" && e.target === td) {
+        e.preventDefault();
+        td.click();
+      }
+    });
     if (type === "checkbox") td.addEventListener("click", () => set(value !== true));
     else if (type === "select" || type === "tags") td.addEventListener("click", () => optionsMenu(td, row, key));
     else
@@ -360,11 +275,19 @@
   }
 
   // ------------------------------------------------------ how many shown
-  const cap = () => (data.spec.limit || PAGE) + more;
+  // In a document the first rows, then a button for the rest; in a tab the
+  // rows as they are scrolled to. A view's limit is its first rows instead.
+  const cap = () => (inTab() ? (data.spec.limit || PAGE) + more : all ? Infinity : data.spec.limit || FIRST);
   const capped = (list) => list.slice(0, cap());
-  /** The end of a list cut short: scrolled into view, the next rows come. */
+  /** The end of a list cut short: in a document, "Show N more"; in a tab,
+   *  scrolled into view, the next rows come. */
   function moreMark(total) {
     if (total <= cap()) return null;
+    if (!inTab())
+      return el("button", { type: "button", class: "tx-button small show-more", onclick: () => {
+        all = true;
+        render();
+      } }, s("showMore").replace("{0}", String(total - cap())));
     const mark = el("div", { class: "more", "aria-hidden": "true" });
     nearEnd.observe(mark);
     return mark;
@@ -406,6 +329,7 @@
     choose(index) {
       state.index = index;
       more = 0;
+      all = false;
       views.resetMonth();
       keep();
       post({ type: "select", index });
@@ -429,6 +353,10 @@
 
   // ---------------------------------------------------------------- frame
   function render() {
+    drawBody();
+    watchWidth();
+  }
+  function drawBody() {
     stale = false;
     const body = $("body");
     if (!data) return;
@@ -456,6 +384,22 @@
     body.replaceChildren(({ board: views.board, calendar: views.calendar, gallery: views.gallery, list: views.list }[view] || table)());
   }
 
+  // A table as wide as its columns (Textus 1.13): the block grows to it,
+  // from the text's left edge up to the page's right one, and scrolls only
+  // past that. Other views, and older Textus, keep the text's width.
+  const widthWatch = api.setContentWidth && typeof ResizeObserver === "function" ? new ResizeObserver(() => tellWidth()) : null;
+  function tellWidth() {
+    const frame = document.querySelector(".tx-table-frame");
+    api.setContentWidth(frame && !inTab() ? frame.offsetWidth : null);
+  }
+  function watchWidth() {
+    if (!widthWatch) return;
+    widthWatch.disconnect();
+    const frame = document.querySelector(".tx-table-frame");
+    if (frame) widthWatch.observe(frame);
+    tellWidth();
+  }
+
   $("add").addEventListener("click", () => {
     if (!data) return;
     const button = document.querySelector(".tx-table .new");
@@ -469,6 +413,7 @@
     if (m && m.type === "selected") {
       state.index = m.index;
       more = 0;
+      all = false;
       keep();
       return;
     }
@@ -478,6 +423,8 @@
     if (editing) stale = true;
     else render();
   });
+  // Closed while a cell is typed in: what was typed is kept.
+  if (api.onWillClose) api.onWillClose(closeEdit);
   databaseBarFit($);
 
   databaseEdges($);

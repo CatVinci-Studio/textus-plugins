@@ -1,7 +1,7 @@
 {
   "id": "catvinci.pdf-viewer",
   "name": "%name%",
-  "version": "0.2.9",
+  "version": "0.2.10",
   "publisher": "catvinci",
   "author": "CatVinci Studio",
   "description": "%description%",
@@ -19,6 +19,7 @@
     "customEditors": [
       {
         "viewType": "catvinci.pdf-viewer.pdf",
+        "zoom": "page",
         "displayName": "%name%",
         "filenamePatterns": [
           "*.pdf"

@@ -28,6 +28,21 @@
 - **iCloud 雲碟**：那裡的資料夾已經由 iCloud 同步。雲端同步會提示一句，照樣能用，但一個資料夾只用一種方式同步。
 - **Android**：先允許 Textus 存取所有檔案，再打開資料夾；沒有這個權限時打開的資料夾無法同步。
 
+## 一般檔案或 Textus 格式
+
+連線裡的 **雲端目錄格式** 決定雲端怎麼存放你的資料夾：
+
+- **一般檔案**（新建的 WebDAV 和堅果雲連線預設用它）：檔案和資料夾原樣存放，堅果雲網頁版、堅果雲自己的應用程式和其他 WebDAV 工具都能直接看到筆記。在那邊做的修改會隨下次同步回來：雲端同步拿每個檔案的 ETag（沒有就用大小和時間）跟上次看到的比，變了就讀一遍檔案，弄清改了什麼。衝突副本、刪除（進服務自己的資源回收筒）和重新命名（雲端用 `MOVE`）都和 Textus 格式一樣。在 WebDAV 伺服器上，檔案先寫在旁邊再移過去，別人不會讀到寫了一半的檔案；在堅果雲上直接寫入原位置，這樣堅果雲自己的檔案歷史版本得以保留。做不到的：端對端加密和雲端歷史（請用服務自帶的檔案歷史版本）。每次同步都要列一遍目錄，每個資料夾一次請求；沒有變化時就只送這些，也不加鎖。同步正在寫某個檔案的那幾秒裡，其他應用程式對同一檔案的修改可能被覆蓋，堅果雲的檔案歷史版本裡還能找回。雲端同步會在那裡放一個小的隱藏資料夾 `.textus-sync/`：存放鎖，以及每個檔案的 ETag 對應什麼內容的記錄，這樣新加入的裝置不用下載它已經有的檔案。
+- **Textus 格式**（S3 預設用它，0.12 之前建的連線都保持它）：檔案按內容分塊存放，舊版本留在雲端歷史裡，可選端對端加密；只有 Textus 能讀。
+
+雲端目錄不會被轉換：要換格式，請選一個新的空遠端目錄。一種格式的目錄在另一種格式下會被拒絕。
+
+## 堅果雲
+
+堅果雲按帳號計算請求次數：免費帳號每 30 分鐘 600 次（付費帳號 1500 次）。超出後的請求一律被拒（HTTP 503，`BlockedTemporarily`），直到這半小時過去。雲端同步在本機按帳號記下自己的請求，保持在 550 次以內：快到時就不再開始新的傳輸，記下已完成的部分並在狀態裡說明，例如「已同步 420/1300 個檔案，14:35 繼續」。半小時騰出額度後會自動繼續，重新啟動後也一樣；這期間點「立即同步」會顯示何時繼續，而不是報錯。所以很大的首次同步會分步進行，每半小時約 500 個檔案。如果堅果雲仍然封了帳號（別的裝置或應用程式用掉了額度），雲端同步會立刻停下，等滿半小時再繼續。每個變更的檔案大約花 1 次請求，每個列出的資料夾再加 1 次；請求一次只送一個、間隔 200 毫秒。
+
+**復原 › 請求記錄** 記錄這台裝置送出的每個請求：類型、路徑形式（`<folder>/<name>/<name>.md`）、回應結果和耗時；不含帳號、金鑰、檔名和內容。開啟它，同步一次，點 **複製請求記錄**，貼到問題回報裡即可。
+
 ## 雲端歷史
 
 每次同步取代或刪除一個檔案時，它之前的內容會留在遠端資料夾裡。在檔案上按右鍵選 **雲端歷史版本…**，就能看到它的各個版本（什麼時候、來自哪台裝置、多大），閱讀其中一個，並 **復原這個版本**：它會成為目前的檔案並同步出去，被取代的版本則留在歷史裡。如果那個檔案還有尚未同步的修改，或正開著，版本會改為寫在它旁邊（`Note (3f2a9c1b).md`）。**外掛程式 › 雲端歷史版本…** 會列出從資料夾中刪除的檔案；開啟其中一個就能找回來。
@@ -38,7 +53,7 @@
 
 ## 細節
 
-S3 可以在 **更多選項** 裡設定自訂端點（留空代表 AWS）、區域、儲存貯體、路徑式或虛擬主機式位址，以及選填的工作階段權杖。遠端資料夾存放的是外掛自己的儲存格式，不是檔案的單純鏡像；每個工作區請使用不同的遠端資料夾。
+S3 可以在 **更多選項** 裡設定自訂端點（留空代表 AWS）、區域、儲存貯體、路徑式或虛擬主機式位址，以及選填的工作階段權杖。Textus 格式的遠端資料夾存放的是外掛自己的儲存格式，不是檔案原樣（見「一般檔案或 Textus 格式」）；每個工作區請使用不同的遠端資料夾。
 
 憑證透過 `ctx.secrets` 儲存，和同步狀態分開。它們從不會傳回設定頁面，也不會複製到遠端清單裡。憑證欄位留空時，會沿用現有連線的憑證。修改端點、遠端資料夾或帳號時，需要提供相應的憑證。同步密碼也會透過 `ctx.secrets` 儲存在本機，供自動同步使用，從不會傳回設定頁面，也不會傳給儲存服務。密碼欄位留空時會保留原本的密碼。在這裡輸入不同的密碼，並不會重新加密現有的儲存庫：它必須和初始化那個遠端資料夾時用的密碼相同。
 
@@ -80,10 +95,10 @@ S3 可以在 **更多選項** 裡設定自訂端點（留空代表 AWS）、區�
 | 同步                              | S3  | WebDAV / 堅果雲 |
 | --------------------------------- | --- | --------------- |
 | 沒有變更                          | 3   | 3               |
-| 修改了一份文件（一個 2 MiB 區塊） | 18  | 20              |
-| 刪除了一個檔案                    | 20  | 22              |
+| 修改了一份文件（一個 2 MiB 區塊） | 15  | 16              |
+| 刪除了一個檔案                    | 16  | 17              |
 
-兩邊都沒有變更時，同步只讀取資料夾目前的版本號，不取得鎖定。每多一個變更的區塊，就多 1 個請求：區塊只傳送一次，不會先問它在不在，也不會再讀回來（區塊以內容命名；每次下載都會逐一檢查）。在 WebDAV 上，放進尚不存在的資料夾的區塊要多花 2 個請求：被拒絕的上傳，以及建立資料夾；取得鎖定要花一次上傳和一次 `MOVE`。儲存後的同步會等儲存穩定下來（5 秒），再等 **同步延遲**（不延遲到 10 分鐘）：新的堅果雲連線預設 3 分鐘，因為堅果雲限制每個帳號的請求次數；S3 和 WebDAV 則是 0。伺服器忙碌的回應（429、503）會暫停所有請求；伺服器要求等待時，狀態會顯示「正在等伺服器」和秒數，最多 60 秒。要求等更久時，那次同步會停下來，請你稍後再試；已經送出的內容會留給下一次使用。
+兩邊都沒有變更時，同步只讀取資料夾目前的版本號，不取得鎖定。每多一個變更的區塊，就多 1 個請求：區塊只傳送一次，不會先問它在不在，也不會再讀回來（區塊以內容命名；每次下載都會逐一檢查）。在 WebDAV 上，放進尚不存在的資料夾的區塊要多花 1 個請求：建立資料夾（每次同步另有一次列出上層資料夾）；取得鎖定要花一次上傳和一次 `MOVE`。儲存後的同步會等儲存穩定下來（5 秒），再等 **同步延遲**（不延遲到 10 分鐘）：新的堅果雲連線預設 3 分鐘，因為堅果雲限制每個帳號的請求次數；S3 和 WebDAV 則是 0。伺服器忙碌的回應（429、503）會暫停所有請求；伺服器要求等待時，狀態會顯示「正在等伺服器」和秒數，最多 60 秒。要求等更久時，那次同步會停下來，請你稍後再試；已經送出的內容會留給下一次使用。
 
 ## 端對端加密
 
@@ -118,7 +133,7 @@ S3 可以在 **更多選項** 裡設定自訂端點（留空代表 AWS）、區�
 
 ## 中斷的同步
 
-遠端鎖定讓各台裝置依序同步。S3 使用 `If-None-Match: *`；WebDAV 先上傳暫存檔，再以 `Overwrite: F` 執行 `MOVE`，堅果雲對已存在目標回傳的 409 也照此處理。同步碰到工作區資料之前，連線測試會先確認互斥機制可用。不需要任何列出檔案的 API，也不需要沒有上限的目錄列表。
+遠端鎖定讓各台裝置依序同步。S3 使用 `If-None-Match: *`；WebDAV 先上傳暫存檔，再以 `Overwrite: F` 執行 `MOVE`，堅果雲對已存在目標回傳的 409 也照此處理。同步碰到工作區資料之前，連線測試會先確認互斥機制可用。Textus 格式不需要任何列出檔案的 API，也不需要沒有上限的目錄列表；一般檔案則逐層列出每個資料夾（Depth 1，依堅果雲的分頁），或用 S3 的 `ListObjectsV2`。
 
 加密區塊和一份不可變更的快照，會在發布 `v2/head.bin` 之前寫好。本機的基準只在發布成功後才前進。重試時會重複使用已完成的區塊，重新啟動後也一樣：中斷的同步已存好的區塊會記在本機，不再檢查，只要期間沒有其他裝置發布過。取消會在目前的網路請求結束後停下，並盡可能釋放鎖定。Textus 的網路 API 把一個請求限制在 60 秒內；它不提供單一請求的取消。
 
@@ -142,6 +157,7 @@ S3 可以在 **更多選項** 裡設定自訂端點（留空代表 AWS）、區�
 
 ## 更新紀錄
 
+- **0.12.0** - Nutstore works again: its HTTP 503 meant the account's quota (600 requests in 30 minutes) was spent, as a test on a real account showed. Cloud Sync now counts its requests per account and pauses before the quota, then goes on by itself when the half hour frees ("synced 420 of 1,300 files, continuing at 14:35"), so a big first sync proceeds in steps instead of failing; a block that comes anyway stops every request at once and is waited out. Syncs send about half the requests: about one per changed file plus one per folder (a first sync of 300 plain files: 321 instead of 628), one request at a time, 200 ms apart. **Plain files**, the new default for WebDAV and Nutstore connections, keeps the cloud folder as your files and folders, readable in Nutstore's web app and any other app; edits made there sync back, and a sync with nothing changed costs one listing. It has no end-to-end encryption or Cloud History. Existing connections keep their format; nothing is converted. **Recovery › Request log** records the requests a device sends (no names, keys or content) to copy into a bug report. A lock taken on WebDAV costs one request less.
 - **0.11.0** - A WebDAV or S3-compatible server can have a plain `http://` address, such as a NAS at home: a line under the address warns that the password and files then travel unencrypted. An `http://` address is never changed to `https://`, and a redirect from `https://` to `http://` is refused. `http://` addresses need Textus 1.4.9 or newer; an older Textus refuses them with a message, and `https://` addresses work as before.
 - **0.10.0** - On iPhone, iPad and Android phones (Textus 1.4.7 or later): it syncs when the folder opens, when you come back to Textus and after you save, never in the background. **Copy Setup Code** carries a connection to another device without its account, keys or password. Disconnecting forgets the folder's sync record too, so connecting again starts with a first sync, which deletes nothing.
 - **0.8.1** - A file over 128 MiB no longer stops the whole sync: it stays where it is on every device and is listed under the status. A conflict copy opens from the page with a click. Ready for phones, not offered there yet: a sync when a folder opens and when you come back to Textus, none in the background; settings that survive an iPhone update; a smaller largest file and fewer transfers at once; deleted files kept in "Sync trash/" where there is no system Trash.

@@ -1,164 +1,102 @@
-import { AwsV4Signer } from "aws4fetch";
 import { hash } from "./content";
+import { FolderMap, listFolder, parentOf, tagOf } from "./folders";
 import { providers, relativePath } from "./config";
 import {
+  Requester,
+  encodePath,
+  pause,
+  require,
+  type Fetch,
+  type RequesterOptions,
+  type Response,
+  type SendOptions,
+} from "./http";
+import {
   LOCK,
+  PLAIN_LOCK,
   SyncError,
   type Config,
   type Credentials,
   type ObjectStore,
 } from "./model";
 
-export type Fetch = Textus.Net["fetch"];
-type Response = Awaited<ReturnType<Fetch>>;
-const encodePath = (path: string) =>
-  path.split("/").map(encodeURIComponent).join("/");
-const pause = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+export type { Fetch } from "./http";
+export { tagOf } from "./folders";
 
-/** What may be sent again after no answer, or a gateway's (502, 504):
- *  asking twice changes nothing. A MOVE may have happened. A busy answer
- *  (429, 503) did nothing, so anything is sent again after it. */
-const REPEATABLE = new Set([
-  "GET",
-  "HEAD",
-  "PUT",
-  "DELETE",
-  "PROPFIND",
-  "MKCOL",
-]);
-const ATTEMPTS = 4;
-/** The longest a server may ask to be left before a sync stops for now. */
-const LONGEST_WAIT_S = 60;
+/** A file in the cloud as a listing or an answer describes it: its size,
+ *  and a tag that changes when its content does (its ETag, else its size
+ *  and time). */
+export interface Stat {
+  size: number;
+  tag: string;
+}
 
+export type StoreOptions = Omit<RequesterOptions, "root">;
+
+/** One service: the keys of a remote folder as requests. */
 export class RemoteStore implements ObjectStore {
   private dirs = new Map<string, Promise<void>>();
-  /** The server's clock minus ours, from its last answer's Date. */
-  private skew = 0;
-  private cache = new Map<string, ArrayBuffer>();
-  /** Until when every request waits: the server asked to be left. */
-  private quietUntil = 0;
-  /** Told when the server asks to wait, in seconds: the status says so. */
-  onWait?: (seconds: number) => void;
+  /** What this run knows of the folders there (WebDAV). */
+  readonly folders = new FolderMap();
+  private making = new Map<string, Promise<boolean>>();
+  private learning = new Map<string, Promise<unknown>>();
+  readonly http: Requester;
+  readonly dav: boolean;
   constructor(
-    private config: Config,
-    private credentials: Credentials,
-    private fetch: Fetch,
-    private sleep: (ms: number) => Promise<unknown> = pause,
+    readonly config: Config,
+    credentials: Credentials,
+    fetch: Fetch,
+    sleep: (ms: number) => Promise<unknown> = pause,
+    options: StoreOptions = {},
   ) {
+    this.dav = providers[config.provider].transport === "dav";
     if (
       !credentials.account ||
       !credentials.secret ||
-      (providers[config.provider].transport === "dav" &&
-        credentials.account.includes(":"))
+      (this.dav && credentials.account.includes(":"))
     )
       throw new SyncError("credentialsRequired");
+    this.http = new Requester(config, credentials, fetch, sleep, {
+      ...options,
+      root: new URL(this.folderUrl()).pathname.replace(/\/$/, ""),
+    });
+  }
+  set onWait(listener: ((seconds: number) => void) | undefined) {
+    this.http.onWait = listener;
   }
   now(): number {
-    return Date.now() + this.skew;
+    return Date.now() + this.http.skew;
   }
-  private target(key: string): string {
-    if (!relativePath(key)) throw new SyncError("invalidPath");
+  /** The remote folder's address, ending in "/". */
+  folderUrl(): string {
     const c = this.config;
     const url = new URL(c.endpoint);
-    const prefix = `${c.prefix}/${key}`;
-    const s3 = providers[c.provider].transport === "s3";
+    const s3 = !this.dav;
     if (s3 && !c.pathStyle) url.hostname = `${c.bucket}.${url.hostname}`;
     url.pathname =
       url.pathname.replace(/\/$/, "") +
       "/" +
-      encodePath(s3 && c.pathStyle ? `${c.bucket}/${prefix}` : prefix);
+      encodePath(s3 && c.pathStyle ? `${c.bucket}/${c.prefix}` : c.prefix) +
+      "/";
     return url.toString();
   }
-  /** One request, sent again while the server is busy, and after no clear
-   *  answer if `repeat` (not a MOVE, nor the lock's DELETE: done the first
-   *  time, a second could take another device's lock). `unsure` hears of a
-   *  send that may have landed unanswered. */
-  private async request(
+  target(key: string): string {
+    if (!relativePath(key)) throw new SyncError("invalidPath");
+    return this.folderUrl() + encodePath(key);
+  }
+  request(
     method: string,
     url: string,
     body?: Uint8Array,
     extra: Record<string, string> = {},
-    {
-      repeat = REPEATABLE.has(method),
-      unsure,
-    }: { repeat?: boolean; unsure?: () => void } = {},
+    options: SendOptions = {},
   ): Promise<Response> {
-    for (let attempt = 0; ; attempt++) {
-      const quiet = this.quietUntil - Date.now();
-      if (quiet > 0) await this.sleep(quiet);
-      let headers: Record<string, string> = { ...extra };
-      if (providers[this.config.provider].transport === "s3") {
-        const signed = await new AwsV4Signer({
-          url,
-          method,
-          body: body?.slice().buffer,
-          headers: {
-            ...headers,
-            "x-amz-content-sha256": await hash(body ?? new Uint8Array()),
-          },
-          accessKeyId: this.credentials.account,
-          secretAccessKey: this.credentials.secret,
-          sessionToken: this.credentials.sessionToken || undefined,
-          service: "s3",
-          region: this.config.region,
-          cache: this.cache,
-        }).sign();
-        headers = Object.fromEntries(signed.headers.entries());
-      } else {
-        const bytes = new TextEncoder().encode(
-          `${this.credentials.account}:${this.credentials.secret}`,
-        );
-        headers.Authorization = `Basic ${btoa(Array.from(bytes, (b) => String.fromCharCode(b)).join(""))}`;
-      }
-      let response: Response;
-      try {
-        response = await this.fetch(url, { method, body, headers });
-      } catch {
-        if (!repeat || attempt + 1 >= ATTEMPTS)
-          throw new SyncError("networkError");
-        unsure?.();
-        await this.sleep(backoff(attempt));
-        continue;
-      }
-      // Textus never follows https:// to http://: the password would go on
-      // in the clear. It hands the redirect back, which says why here.
-      if (
-        response.status >= 300 &&
-        response.status < 400 &&
-        url.startsWith("https:") &&
-        /^http:/i.test(response.headers["location"] ?? "")
-      )
-        throw new SyncError("insecureRedirect");
-      const date = Date.parse(response.headers["date"] ?? "");
-      if (Number.isFinite(date)) this.skew = date - Date.now();
-      const busy = [429, 503].includes(response.status);
-      const gateway = [502, 504].includes(response.status);
-      if (!(busy || (gateway && repeat)) || attempt + 1 >= ATTEMPTS)
-        return response;
-      if (gateway) unsure?.();
-      const asked = retryAfter(response.headers["retry-after"]);
-      if (asked > LONGEST_WAIT_S) throw new SyncError("rateLimited");
-      const wait = Math.max(backoff(attempt), asked * 1000);
-      // Busy is for every request: the others hold back too.
-      if (busy) {
-        this.quietUntil = Math.max(this.quietUntil, Date.now() + wait);
-        if (asked) this.onWait?.(asked);
-      }
-      await this.sleep(wait);
-    }
-  }
-  private require(response: Response) {
-    if (response.status >= 200 && response.status < 300) return;
-    if ([401, 403].includes(response.status))
-      throw new SyncError("permissionError", [response.status]);
-    if (response.status === 429) throw new SyncError("rateLimited");
-    if (response.status === 507) throw new SyncError("quotaError");
-    throw new SyncError("httpError", [response.status]);
+    return this.http.send(method, url, body, extra, options);
   }
   /** The folders `key` goes in, made from the deepest up: those there
    *  already cost one refused MKCOL at most. */
-  private async parents(key: string) {
-    if (providers[this.config.provider].transport !== "dav") return;
+  async parents(key: string) {
+    if (!this.dav) return;
     const parts = `${this.config.prefix}/${key}`.split("/").slice(0, -1);
     const paths = parts.map(
       (_, i) =>
@@ -196,7 +134,7 @@ export class RemoteStore implements ObjectStore {
     const res = await this.request("MKCOL", url);
     if ((res.status >= 200 && res.status < 300) || res.status === 405)
       return true;
-    if ([401, 403, 429, 507].includes(res.status)) this.require(res);
+    if ([401, 403, 429, 507].includes(res.status)) require(res);
     return this.isFolder(url);
   }
   private async isFolder(url: string): Promise<boolean> {
@@ -204,30 +142,115 @@ export class RemoteStore implements ObjectStore {
     return res.status === 207 || res.status === 200;
   }
   async get(key: string): Promise<Uint8Array | null> {
-    const res = await this.request("GET", this.target(key), undefined, {});
+    return (await this.read(key))?.bytes ?? null;
+  }
+  /** A file's content, and its tag as the answer gives it. */
+  async read(key: string): Promise<{ bytes: Uint8Array; tag: string } | null> {
+    const res = await this.request("GET", this.target(key));
     if (res.status === 404) return null;
-    this.require(res);
-    return res.bytes();
+    require(res);
+    const bytes = await res.bytes();
+    return {
+      bytes,
+      tag: tagOf(
+        res.headers["etag"],
+        bytes.length,
+        res.headers["last-modified"],
+      ),
+    };
   }
   async has(key: string): Promise<boolean> {
     const res = await this.request("HEAD", this.target(key));
     if (res.status === 404) return false;
-    this.require(res);
+    require(res);
     return true;
   }
   async put(key: string, bytes: Uint8Array): Promise<void> {
+    await this.putTagged(key, bytes);
+  }
+  /** A PUT, its folders made first when they are known to be missing,
+   *  else when it says one is; the new tag when the answer names it. */
+  async putTagged(key: string, bytes: Uint8Array): Promise<string> {
     const url = this.target(key);
-    const dav = providers[this.config.provider].transport === "dav";
-    // Its folders are mostly there: made only when the PUT says one isn't.
+    const dir = parentOf(key);
+    if (this.dav && this.folders.has(dir) === false)
+      await this.makeFolders(key);
     let res = await this.request("PUT", url, bytes);
-    if (dav && [404, 409].includes(res.status)) {
-      await this.parents(key);
+    if (this.dav && [404, 409].includes(res.status)) {
+      // A listing above tells which folders to make, here and for the
+      // files after it (Textus's v1/blocks/xx/ - 256 of them); up till
+      // one is there.
+      for (let above = dir; above;) {
+        above = parentOf(above);
+        if (this.folders.known(above)) break;
+        let learnt = this.learning.get(above);
+        if (!learnt) {
+          learnt = listFolder(this, above).catch(() => null);
+          this.learning.set(above, learnt);
+        }
+        if (await learnt) break;
+      }
+      await this.makeFolders(key);
       res = await this.request("PUT", url, bytes);
     }
-    this.require(res);
+    require(res);
+    if (this.dav) this.folders.there(dir);
+    const etag = res.headers["etag"];
+    return etag ? tagOf(etag, bytes.length, undefined) : "";
+  }
+  /** The folders `key` goes in: from the top down where what is there is
+   *  known (one MKCOL each), else from the deepest up (parents). */
+  async makeFolders(key: string) {
+    const parts = ["", ...parentOf(key).split("/").filter(Boolean)];
+    const dirOf = (i: number) => parts.slice(1, i + 1).join("/");
+    let i = parts.length - 1;
+    while (i >= 0 && this.folders.has(dirOf(i)) !== true) i--;
+    // None known there: from the first known missing, if one is.
+    if (i < 0) {
+      i = parts.findIndex((_, j) => this.folders.has(dirOf(j)) === false) - 1;
+      if (i < -1) return this.parents(key);
+    }
+    for (let j = i + 1; j < parts.length; j++) {
+      const dir = dirOf(j);
+      let made = this.making.get(dir);
+      if (!made) {
+        made = this.mkcol(dir, this.folders.has(dir) === false);
+        if (!dir) made = made.then((ok) => ok || this.makeRoot());
+        this.making.set(dir, made);
+        made.then((ok) => ok || this.making.delete(dir)).catch(() => {});
+      }
+      if (!(await made)) return this.parents(key);
+    }
+  }
+  /** The remote folder, refused for a missing parent: its parents first
+   *  (from the deepest up), then it, as new and empty. */
+  private async makeRoot(): Promise<boolean> {
+    const parts = this.config.prefix.split("/").filter(Boolean);
+    if (parts.length < 2) return false;
+    const paths = parts.slice(0, -1).map(
+      (_, i) =>
+        parts
+          .slice(0, i + 1)
+          .map(encodeURIComponent)
+          .join("/") + "/",
+    );
+    await this.ensure(paths, paths.length - 1);
+    return this.mkcol("", true);
+  }
+  private async mkcol(dir: string, missing: boolean): Promise<boolean> {
+    const res = await this.request(
+      "MKCOL",
+      dir ? `${this.folderUrl()}${encodePath(dir)}/` : this.folderUrl(),
+    );
+    if ([401, 403, 429, 503, 507].includes(res.status)) require(res);
+    if ((res.status >= 200 && res.status < 300) || res.status === 405) {
+      this.folders.there(dir, missing && res.status !== 405);
+      return true;
+    }
+    return false;
   }
   async create(key: string, bytes: Uint8Array): Promise<boolean> {
-    if (providers[this.config.provider].transport === "s3") {
+    if (!this.dav) {
       // Sent again after no answer, a refusal may be to our own first try.
       let resent = false;
       const res = await this.request(
@@ -242,13 +265,14 @@ export class RemoteStore implements ObjectStore {
         const there = await this.get(key);
         return !!there && (await hash(there)) === (await hash(bytes));
       }
-      this.require(res);
+      require(res);
       return true;
     }
     // Nutstore supports atomic MOVE with Overwrite:F, including its 409
     // DuplicateName response; a conditional PUT is not portable across DAV servers.
     const temporary = `${key}.tmp-${crypto.randomUUID()}`;
     await this.put(temporary, bytes);
+    let moved = false;
     try {
       const res = await this.request(
         "MOVE",
@@ -256,12 +280,14 @@ export class RemoteStore implements ObjectStore {
         undefined,
         { Destination: this.target(key), Overwrite: "F" },
       );
+      moved = res.status >= 200 && res.status < 300;
       if (res.status === 412 || (res.status === 409 && (await this.has(key))))
         return false;
-      this.require(res);
+      require(res);
       return true;
     } finally {
-      await this.remove(temporary).catch(() => {});
+      // Moved, it is gone already: no request for it.
+      if (!moved) await this.remove(temporary).catch(() => {});
     }
   }
   async remove(key: string): Promise<void> {
@@ -270,32 +296,17 @@ export class RemoteStore implements ObjectStore {
       this.target(key),
       undefined,
       {},
-      {
-        repeat: key !== LOCK,
-      },
+      // Done the first time, a second could take another device's lock.
+      { repeat: key !== LOCK && key !== PLAIN_LOCK },
     );
-    if (res.status !== 404) this.require(res);
+    if (res.status !== 404) require(res);
   }
 }
 
-/** A pause before sending again: doubling from half a second, give or
- *  take a fifth, so requests that met the same busy server spread out. */
-function backoff(attempt: number): number {
-  return 500 * 2 ** attempt * (0.8 + Math.random() * 0.4);
-}
-
-/** Retry-After in seconds: a number, or a date (HTTP's two forms). */
-function retryAfter(value: string | undefined): number {
-  if (!value) return 0;
-  const seconds = Number(value);
-  if (Number.isFinite(seconds)) return Math.max(0, seconds);
-  const at = Date.parse(value);
-  return Number.isFinite(at) ? Math.max(0, (at - Date.now()) / 1000) : 0;
-}
-
-/** Tests permissions and the exclusion primitive using disposable objects only. */
-export async function testConnection(store: ObjectStore) {
-  const key = `v1/probes/${crypto.randomUUID()}`;
+/** Tests permissions and the exclusion primitive using disposable objects
+ *  only, in `dir` (Textus's format's v1/probes, a plain folder's own). */
+export async function testConnection(store: ObjectStore, dir = "v1/probes") {
+  const key = `${dir}/${crypto.randomUUID()}`;
   const original = crypto.getRandomValues(new Uint8Array(32));
   let created = false;
   try {

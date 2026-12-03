@@ -1,6 +1,15 @@
 // A database page's date fields: typed as the note writes them (2026-11-08),
 // or picked from a small month under the field. view.js makes them;
 // loaded before it.
+/** Where a date field's month goes: below its cell, unless the page can't
+ *  grow to hold it there (`grows` false) and there is no room in sight
+ *  below (`below`) but there is above (`above`), for a month `tall` px. */
+window.databaseDateSide = function (room) {
+  "use strict";
+  if (room.grows || room.below >= room.tall || room.above < room.tall) return "below";
+  return "above";
+};
+
 window.databaseDates = function (page) {
   "use strict";
   const { el, icon, s } = page;
@@ -51,25 +60,28 @@ window.databaseDates = function (page) {
       pop.remove();
       input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
     }
-    // Under the field, in the page's flow, so a short page grows to hold it.
-    // By layout offsets, not the screen's: in a zoomed document WebKit's
-    // screen rectangles are zoomed and the month would land out of sight.
-    function place() {
+    // Under the field - under its cell, in a table, never over it - in the
+    // page's flow, so a block's page grows to hold it. By layout offsets,
+    // not the screen's: in a zoomed document WebKit's screen rectangles are
+    // zoomed and the month would land out of sight.
+    function place(grows) {
+      const anchor = input.closest("td") || input;
       let left = 0;
-      let top = input.offsetHeight;
-      for (let el = input; el && el !== document.body; el = el.offsetParent) {
+      let top = anchor.offsetHeight;
+      for (let el = anchor; el && el !== document.body; el = el.offsetParent) {
         left += el.offsetLeft;
         top += el.offsetTop;
       }
       pop.style.left = Math.max(0, left) + "px";
-      pop.style.top = top + 4 + "px";
-      // Near the page's end (a frame no taller than 70% of the window can't
-      // grow to hold it): above the field instead.
-      const box = input.getBoundingClientRect();
-      const zoom = box.height / input.offsetHeight || 1;
-      const below = (window.innerHeight - box.bottom) / zoom;
-      const tall = pop.offsetHeight + 8;
-      if (below < tall && top - input.offsetHeight - tall >= 0) pop.style.top = top - input.offsetHeight - tall + "px";
+      const box = anchor.getBoundingClientRect();
+      const zoom = box.height / anchor.offsetHeight || 1;
+      const where = window.databaseDateSide({
+        grows: grows,
+        below: (window.innerHeight - box.bottom) / zoom,
+        above: top - anchor.offsetHeight,
+        tall: pop.offsetHeight + 8,
+      });
+      pop.style.top = (where === "below" ? top + 4 : top - anchor.offsetHeight - pop.offsetHeight - 4) + "px";
     }
     // Typed, the month follows what is typed.
     input.addEventListener("input", () => {
@@ -80,9 +92,13 @@ window.databaseDates = function (page) {
     // which a page without the window's focus never gets) and on a click.
     const open = () => {
       if (pop.isConnected || !input.isConnected) return;
+      // A block whose page is all in sight grows to hold the month; a tab,
+      // or a block held to Textus's height, scrolls instead.
+      const root = document.documentElement;
+      const grows = !document.body.classList.contains("in-tab") && root.scrollHeight <= window.innerHeight + 1;
       draw();
       document.body.append(pop);
-      place();
+      place(grows);
     };
     input.openMonth = open;
     input.addEventListener("focus", open);

@@ -16,6 +16,7 @@ it("carries where a folder syncs to another device, never an account, key or pas
   expect(code).toMatch(/^textus-sync:1:[A-Za-z0-9_-]+$/);
   expect(readSetupCode(`  ${code}\n`)).toEqual({
     provider: "s3",
+    layout: "chunks",
     endpoint: "https://s3.example.com",
     region: "eu-1",
     bucket: "notes",
@@ -29,6 +30,7 @@ it("carries where a folder syncs to another device, never an account, key or pas
     "bucket",
     "encrypt",
     "endpoint",
+    "layout",
     "pathStyle",
     "prefix",
     "provider",
@@ -42,4 +44,25 @@ it("reads nothing from text that isn't a code", () => {
   expect(readSetupCode("textus-sync:1:not json")).toBeNull();
   const unknown = "textus-sync:1:" + btoa(JSON.stringify({ provider: "ftp" }));
   expect(readSetupCode(unknown)).toBeNull();
+});
+
+it("carries a plain folder as one, and a code from before 0.12 as Textus's format", () => {
+  const plain = normalizeConfig({
+    provider: "nutstore",
+    layout: "plain",
+    prefix: "我的坚果云/笔记",
+  });
+  expect(readSetupCode(setupCode(plain))).toMatchObject({
+    provider: "nutstore",
+    layout: "plain",
+    encrypt: false,
+  });
+  const old = `textus-sync:1:${btoa(
+    JSON.stringify({
+      provider: "webdav",
+      endpoint: "https://dav.example",
+      prefix: "n",
+    }),
+  ).replace(/=+$/, "")}`;
+  expect(readSetupCode(old)?.layout).toBe("chunks");
 });

@@ -54,6 +54,8 @@
     moved = true;
     apply();
   }
+  // Cmd +/- and a pinch over the tab (Textus 1.13) zoom the canvas.
+  window.pageZoom(api, (factor) => box && zoomBy(factor));
   $("zoom-in").onclick = () => zoomBy(1.25);
   $("zoom-out").onclick = () => zoomBy(1 / 1.25);
   $("zoom").onclick = fitView;

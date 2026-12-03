@@ -155,6 +155,10 @@
             ><span class="value" id="c-prefix"></span>
           </div>
           <div class="tx-row">
+            <span data-t="layout"></span
+            ><span class="value" id="c-layout"></span>
+          </div>
+          <div class="tx-row" id="c-encrypt-row">
             <span data-t="encrypt"></span
             ><span class="value" id="c-encrypt"></span>
           </div>
@@ -282,6 +286,22 @@
                 autocorrect="off"
               />
             </div>
+            <div class="tx-row" id="layout-field">
+              <div class="row-text">
+                <label for="layout-pick" data-t="layout"></label>
+                <p class="hint" id="layout-help"></p>
+              </div>
+              <button
+                type="button"
+                class="tx-select"
+                id="layout-pick"
+                aria-describedby="layout-help"
+              >
+                <span id="layout-name"></span
+                ><span class="tx-icon" data-icon="chevron"></span>
+              </button>
+            </div>
+            <input id="layout" type="hidden" value="chunks" />
             <details id="s3-more" class="tx-disclosure">
               <summary data-t="moreOptions"></summary>
               <div class="tx-row">
@@ -311,7 +331,7 @@
                 />
               </div>
             </details>
-            <div class="tx-row">
+            <div class="tx-row" id="encrypt-field">
               <div class="row-text">
                 <label
                   id="encrypt-label"
@@ -424,7 +444,41 @@
         </div>
       </form>
       <h2 class="tx-group-title recovery" data-t="advanced"></h2>
+      <div class="tx-group">
+        <div class="tx-row">
+          <div class="row-text">
+            <label
+              id="requestLog-label"
+              for="requestLog"
+              data-t="requestLog"
+            ></label>
+            <p class="hint" id="requestLog-help" data-t="requestLogHelp"></p>
+          </div>
+          <input
+            id="requestLog"
+            type="checkbox"
+            role="switch"
+            class="tx-switch"
+            aria-labelledby="requestLog-label"
+            aria-describedby="requestLog-help"
+          />
+        </div>
+      </div>
       <div class="page-actions">
+        <button
+          type="button"
+          class="tx-button"
+          id="copyRequestLog"
+          data-t="copyRequestLog"
+          disabled
+        ></button>
+        <textarea
+          id="request-log-out"
+          class="code-out"
+          readonly
+          tabindex="-1"
+          aria-hidden="true"
+        ></textarea>
         <button
           type="button"
           class="tx-button"

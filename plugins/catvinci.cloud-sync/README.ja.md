@@ -28,6 +28,21 @@ iPhone、iPad、Android スマートフォン（Textus 1.4.7 以降）では、�
 - **iCloud Drive**：そこにあるフォルダはすでに iCloud が同期しています。クラウド同期はそのことを表示したうえで動きますが、1 つのフォルダは 1 つの方法で同期してください。
 - **Android**：Textus にすべてのファイルへのアクセスを許可してからフォルダを開いてください。許可なしで開いたフォルダは同期できません。
 
+## そのままのファイルか Textus 形式か
+
+接続の **クラウドの保存形式** で、クラウドにフォルダをどう置くかを選びます。
+
+- **そのままのファイル**（新しい WebDAV と Nutstore の接続はこちらで始まります）：ファイルとフォルダをそのまま置くので、Nutstore の Web 版や専用アプリ、ほかの WebDAV クライアントからもノートが見えます。そちらでの変更は次の同期で届きます。クラウド同期は各ファイルの ETag（なければサイズと時刻）を前回見たものと比べ、変わっていればファイルを読んで中身を確かめます。競合時のコピー、削除（サービスのごみ箱へ）、名前の変更（クラウドでは `MOVE`）は Textus 形式と同じです。WebDAV サーバーではファイルを隣に書いてから上に移すので、書きかけのファイルが読まれることはありません。Nutstore ではその場所に直接書くので、Nutstore 独自のファイル履歴が残ります。できないこと：エンドツーエンド暗号化とクラウド履歴（サービス独自のファイル履歴を使ってください）。同期のたびにフォルダを一覧し、フォルダごとに 1 リクエストかかります。何も変わっていなければ送るのはそれだけで、ロックも取りません。同期がそのファイルを書いている数秒のあいだにほかのアプリで加えた変更は上書きされることがあります。Nutstore のファイル履歴には残ります。クラウド同期はそこに小さな隠しフォルダ `.textus-sync/` を置きます。中身はロックと、各ファイルの ETag がどの内容を指していたかの記録で、新しく加わる端末がすでに持っているファイルをダウンロードせずに済みます。
+- **Textus 形式**（S3 はこちらで始まり、0.12 より前に作った接続もこのまま）：ファイルを内容で名付けた断片に分けて置き、以前の版をクラウド履歴に残し、エンドツーエンド暗号化も選べます。読めるのは Textus だけです。
+
+クラウドのフォルダが変換されることはありません。形式を変えるには、新しい空のリモートフォルダを選んでください。一方の形式のフォルダは、もう一方では拒否されます。
+
+## Nutstore
+
+Nutstore はアカウントごとにリクエスト数を数えます。無料アカウントは 30 分で 600 回（有料は 1,500 回）です。それを超えたリクエストは、30 分が過ぎるまですべて拒否されます（HTTP 503、`BlockedTemporarily`）。クラウド同期はこの端末でアカウントごとに自分のリクエストを数え、550 回未満に保ちます。その数に近づくと新しい転送を始めず、終わった分を記録して状態に表示します（例：「1,300 件中 420 件のファイルを同期済み。14:35 に続行します」）。30 分の枠が空くと、再起動後でも自動で続きます。その間に **今すぐ同期** を押すと、失敗ではなく再開時刻を表示します。大きな初回同期は 30 分ごとに約 500 ファイルずつ進みます。それでも Nutstore がアカウントをブロックした場合（ほかの端末やアプリが枠を使い切った場合）、クラウド同期はすぐに止まり、30 分待ってから続けます。変更したファイル 1 つにつき約 1 リクエスト、一覧するフォルダ 1 つにつき 1 リクエストかかります。リクエストは 1 件ずつ、200 ミリ秒間隔で送ります。
+
+**復旧 › リクエストログ** は、この端末が送る各リクエストの種類、パスの形（`<folder>/<name>/<name>.md`）、応答、所要時間を記録します。アカウント、キー、ファイル名、内容は含みません。オンにして同期し、**リクエストログをコピー** を選んで不具合の報告に貼り付けてください。
+
 ## クラウドの履歴
 
 同期でファイルが置き換えられたり削除されたりするたびに、以前の内容はリモートフォルダに残ります。ファイルを右クリックして **クラウドの履歴…** を選ぶと、その版の一覧（いつ、どの端末から、どの大きさか）が表示され、版を読んで **この版を復元** できます。復元した版が現在のファイルになって同期され、置き換えられた版は履歴に残ります。そのファイルにまだ同期していない編集があるときや、ファイルが開いているときは、版を隣に書き出します（`Note (3f2a9c1b).md`）。**プラグイン › クラウドの履歴…** はフォルダから削除したファイルを一覧にし、開くと元に戻せます。
@@ -38,7 +53,7 @@ iPhone、iPad、Android スマートフォン（Textus 1.4.7 以降）では、�
 
 ## 詳細
 
-S3 では、カスタムエンドポイント（空なら AWS）、リージョン、バケット、パス形式または仮想ホスト形式のアドレス、そして **その他のオプション** にある任意のセッショントークンを指定できます。リモートフォルダにはプラグイン独自の保存形式でデータが入り、ファイルをそのまま映したものではありません。ワークスペースごとに別のフォルダを使ってください。
+S3 では、カスタムエンドポイント（空なら AWS）、リージョン、バケット、パス形式または仮想ホスト形式のアドレス、そして **その他のオプション** にある任意のセッショントークンを指定できます。Textus 形式のリモートフォルダにはプラグイン独自の保存形式でデータが入り、ファイルをそのまま映したものではありません（「そのままのファイルか Textus 形式か」を参照）。ワークスペースごとに別のフォルダを使ってください。
 
 認証情報は同期の状態とは別に `ctx.secrets` を通して保存されます。設定ページに送り返されることも、リモートのマニフェストにコピーされることもありません。認証情報の欄を空にしておくと、既存の接続の認証情報がそのまま使われます。エンドポイント、リモートフォルダ、アカウントを変えるには、それに合った認証情報が必要です。同期パスワードも自動同期のために `ctx.secrets` を通してローカルに保存され、設定ページに返されることも、ストレージサービスに送られることもありません。パスワードの欄を空にしておくと、保存済みのものが使われます。ここで別のパスワードを入力しても、既存のリポジトリが暗号化し直されることはありません。そのリモートフォルダを初期化したときのパスワードと一致している必要があります。
 
@@ -80,10 +95,10 @@ S3 では、カスタムエンドポイント（空なら AWS）、リージョ�
 | 同期                                     | S3  | WebDAV / Nutstore |
 | ---------------------------------------- | --- | ----------------- |
 | 変更なし                                 | 3   | 3                 |
-| 文書を 1 つ編集（2 MiB のブロック 1 つ） | 18  | 20                |
-| ファイルを 1 つ削除                      | 20  | 22                |
+| 文書を 1 つ編集（2 MiB のブロック 1 つ） | 15  | 16                |
+| ファイルを 1 つ削除                      | 16  | 17                |
 
-どちらの側にも変更がなければ、同期はフォルダの現在のリビジョンを読むだけで、ロックも取りません。変わったブロックが 1 つ増えるごとに 1 リクエスト増えます。ブロックは、すでにあるかを先に尋ねたり読み返したりせずに一度だけ送ります（ブロックは内容で名前が付き、ダウンロードのたびにすべて検証されます）。WebDAV では、まだないフォルダにブロックを入れると 2 リクエスト増えます（拒否されたアップロードと、フォルダの作成）。ロックを取るにはアップロードと `MOVE` が 1 回ずつかかります。保存の後の同期は、保存が落ち着くまで（5 秒）待ち、さらに **同期の遅延**（なし〜10 分）だけ待ちます。Nutstore はアカウントごとのリクエスト数に上限があるので、新しい Nutstore の接続では 3 分、S3 と WebDAV では 0 です。サーバーが混んでいるという応答（429、503）があると、すべてのリクエストを一時停止します。待つよう求められたときは、状態に「サーバーの応答を待っています」と秒数を最大 60 秒まで表示します。それより長く求められると、その同期は止まって後でもう一度試すよう伝えます。送った分は次の同期のために残ります。
+どちらの側にも変更がなければ、同期はフォルダの現在のリビジョンを読むだけで、ロックも取りません。変わったブロックが 1 つ増えるごとに 1 リクエスト増えます。ブロックは、すでにあるかを先に尋ねたり読み返したりせずに一度だけ送ります（ブロックは内容で名前が付き、ダウンロードのたびにすべて検証されます）。WebDAV では、まだないフォルダにブロックを入れると 1 リクエスト増えます（フォルダの作成。同期ごとに一度、上のフォルダの一覧も読みます）。ロックを取るにはアップロードと `MOVE` が 1 回ずつかかります。保存の後の同期は、保存が落ち着くまで（5 秒）待ち、さらに **同期の遅延**（なし〜10 分）だけ待ちます。Nutstore はアカウントごとのリクエスト数に上限があるので、新しい Nutstore の接続では 3 分、S3 と WebDAV では 0 です。サーバーが混んでいるという応答（429、503）があると、すべてのリクエストを一時停止します。待つよう求められたときは、状態に「サーバーの応答を待っています」と秒数を最大 60 秒まで表示します。それより長く求められると、その同期は止まって後でもう一度試すよう伝えます。送った分は次の同期のために残ります。
 
 ## エンドツーエンド暗号化
 
@@ -142,6 +157,7 @@ Textus を閉じたときや同期の途中で止まったときにこの端末�
 
 ## 更新履歴
 
+- **0.12.0** - Nutstore works again: its HTTP 503 meant the account's quota (600 requests in 30 minutes) was spent, as a test on a real account showed. Cloud Sync now counts its requests per account and pauses before the quota, then goes on by itself when the half hour frees ("synced 420 of 1,300 files, continuing at 14:35"), so a big first sync proceeds in steps instead of failing; a block that comes anyway stops every request at once and is waited out. Syncs send about half the requests: about one per changed file plus one per folder (a first sync of 300 plain files: 321 instead of 628), one request at a time, 200 ms apart. **Plain files**, the new default for WebDAV and Nutstore connections, keeps the cloud folder as your files and folders, readable in Nutstore's web app and any other app; edits made there sync back, and a sync with nothing changed costs one listing. It has no end-to-end encryption or Cloud History. Existing connections keep their format; nothing is converted. **Recovery › Request log** records the requests a device sends (no names, keys or content) to copy into a bug report. A lock taken on WebDAV costs one request less.
 - **0.11.0** - A WebDAV or S3-compatible server can have a plain `http://` address, such as a NAS at home: a line under the address warns that the password and files then travel unencrypted. An `http://` address is never changed to `https://`, and a redirect from `https://` to `http://` is refused. `http://` addresses need Textus 1.4.9 or newer; an older Textus refuses them with a message, and `https://` addresses work as before.
 - **0.10.0** - On iPhone, iPad and Android phones (Textus 1.4.7 or later): it syncs when the folder opens, when you come back to Textus and after you save, never in the background. **Copy Setup Code** carries a connection to another device without its account, keys or password. Disconnecting forgets the folder's sync record too, so connecting again starts with a first sync, which deletes nothing.
 - **0.8.1** - A file over 128 MiB no longer stops the whole sync: it stays where it is on every device and is listed under the status. A conflict copy opens from the page with a click. Ready for phones, not offered there yet: a sync when a folder opens and when you come back to Textus, none in the background; settings that survive an iPhone update; a smaller largest file and fewer transfers at once; deleted files kept in "Sync trash/" where there is no system Trash.

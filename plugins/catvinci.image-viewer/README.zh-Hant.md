@@ -19,6 +19,7 @@
 
 ## 更新紀錄
 
+- **0.2.7** - With Textus 1.4.11, Cmd + and Cmd - (Ctrl on Windows) and a pinch over the tab zoom the picture.
 - **0.2.6** - Its page no longer says which devices it runs on: the store shows that. After switching to another tab and back, a picture keeps where it was scrolled as well as its zoom.
 - **0.2.5** - The page follows Textus's language by itself. Needs Textus 1.4.3.
 - **0.2.4** - A turned and zoomed picture now scrolls to every edge, and a sideways picture fits the window. Zoom and turn are kept when the panel moves, a fourth turn no longer spins back, and the bar fits a narrow panel.

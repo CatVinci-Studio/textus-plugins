@@ -7,6 +7,7 @@ import {
 } from "./model";
 import { providers, unencrypted } from "./config";
 import { readSetupCode, setupCode } from "./setup-code";
+import { showResult } from "./panel-results";
 
 const api = acquireTextusApi();
 const element = <T extends HTMLElement>(id: string) =>
@@ -43,6 +44,7 @@ interface State {
   phone?: boolean;
   plainHttp?: boolean;
   note?: string;
+  requestLog?: { on: boolean; size: number };
 }
 let state: State | null = null;
 /** The connection's form is open over a saved one (Edit). */
@@ -88,13 +90,24 @@ picker(
   "provider",
   ["s3", "webdav", "nutstore"],
   (p) => api.t(p),
-  () => {
+  (p) => {
     input("endpoint").value = "";
     for (const id of secretFields) input(id).value = "";
+    // A new connection starts in the service's usual layout; a saved one
+    // keeps its own.
+    if (!state?.configured)
+      input("layout").value =
+        providers[p as Config["provider"]]?.layout ?? "chunks";
     typed = true;
     formToggles();
   },
 );
+const layoutLabel = (v: string) =>
+  api.t(v === "plain" ? "layoutPlain" : "layoutChunks");
+picker("layout", ["plain", "chunks"], layoutLabel, () => {
+  typed = true;
+  formToggles();
+});
 const keepLabel = (days: string) =>
   days === "0" ? api.t("keepForever") : api.t("keepDays", days);
 const minutes = (m: string) => api.t("minutes", m);
@@ -128,7 +141,14 @@ for (const [id, values, label] of OPTION_PICKS)
 /** The connection's fields, as the service asks for them. */
 function formToggles() {
   const provider = input("provider").value;
-  const encrypt = input("encrypt").checked;
+  // A plain folder is the files as they are: nothing to encrypt.
+  const plain = input("layout").value === "plain";
+  element("encrypt-field").hidden = plain;
+  element("layout-name").textContent = layoutLabel(input("layout").value);
+  element("layout-help").textContent = api.t(
+    plain ? "layoutPlainHelp" : "layoutChunksHelp",
+  );
+  const encrypt = input("encrypt").checked && !plain;
   element("password-field").hidden = !encrypt;
   element("confirm-field").hidden = !encrypt;
   element("provider-name").textContent = api.t(provider);
@@ -187,6 +207,13 @@ function show() {
   element("c-encrypt").textContent = api.t(
     config.encrypt ? "encryptionOn" : "encryptionOff",
   );
+  element("c-layout").textContent = layoutLabel(config.layout);
+  element("c-encrypt-row").hidden = config.layout === "plain";
+  // A plain folder has no Cloud History to keep.
+  element("keepDays-field").hidden = config.layout === "plain";
+  const log = state.requestLog;
+  input("requestLog").checked = !!log?.on;
+  element<HTMLButtonElement>("copyRequestLog").disabled = !log?.size;
   element<HTMLFieldSetElement>("fields").disabled = busy || !root;
   for (const id of ["test", "save", "test-saved", "edit", "disconnect"])
     element<HTMLButtonElement>(id).disabled = busy || !root;
@@ -202,7 +229,13 @@ function fillForm(config: Config, root: string | null) {
     !state?.configured && root && config.prefix === DEFAULT_PREFIX
       ? folderPrefix(root)
       : config.prefix;
-  for (const id of ["provider", "endpoint", "region", "bucket"] as const)
+  for (const id of [
+    "provider",
+    "layout",
+    "endpoint",
+    "region",
+    "bucket",
+  ] as const)
     input(id).value = String(config[id]);
   input("prefix").value = prefix;
   input("pathStyle").checked = config.pathStyle;
@@ -265,10 +298,12 @@ for (const id of ["options", "rules"]) {
 
 /** The form's connection and keys, for a test or a save. */
 function draft() {
-  const encrypt = input("encrypt").checked;
+  const layout = input("layout").value as Config["layout"];
+  const encrypt = input("encrypt").checked && layout !== "plain";
   return {
     config: {
       provider: input("provider").value as Config["provider"],
+      layout,
       endpoint: input("endpoint").value,
       region: input("region").value,
       bucket: input("bucket").value,
@@ -349,6 +384,7 @@ input("setup-code").addEventListener("input", () => {
   if (!carried) return;
   for (const id of [
     "provider",
+    "layout",
     "endpoint",
     "region",
     "bucket",
@@ -361,53 +397,38 @@ input("setup-code").addEventListener("input", () => {
   formToggles();
   input("account").focus();
 });
-for (const id of ["sync", "unlock", "cancel", "openSettings", "disconnect"])
+for (const id of [
+  "sync",
+  "unlock",
+  "cancel",
+  "openSettings",
+  "disconnect",
+  "copyRequestLog",
+])
   element(id).onclick = () => api.postMessage({ type: id });
-
-/** A list under its title: the conflict copies to open, files left out
- *  for their size folded under a line, the rest as they are. */
-function showResult(result?: Result, limit = 0) {
-  const container = element("results");
-  container.replaceChildren();
-  for (const key of ["conflicts", "deferred", "notTrashed"] as const) {
-    const entries = result?.[key];
-    if (!entries?.length) continue;
-    const title = document.createElement("h3");
-    title.textContent = api.t(key);
-    const list = document.createElement(key === "conflicts" ? "div" : "ul");
-    if (key === "conflicts") list.className = "tx-list";
-    for (const path of entries) {
-      const row = document.createElement(key === "conflicts" ? "button" : "li");
-      row.textContent = path;
-      if (row instanceof HTMLButtonElement) {
-        row.type = "button";
-        row.className = "tx-list-row";
-        row.onclick = () => api.postMessage({ type: "openConflict", path });
-      }
-      list.append(row);
-    }
-    container.append(title, list);
-  }
-  const large = result?.tooLarge ?? [];
-  if (!large.length) return;
-  const fold = document.createElement("details");
-  fold.className = "tx-disclosure";
-  const line = document.createElement("summary");
-  line.textContent = api.t("tooLargeFiles", large.length, limit);
-  const list = document.createElement("ul");
-  for (const path of large) {
-    const row = document.createElement("li");
-    row.textContent = path;
-    list.append(row);
-  }
-  fold.append(line, list);
-  container.append(fold);
+// The request log: kept on this device, copied for a bug report.
+input("requestLog").onchange = () =>
+  api.postMessage({ type: "requestLog", on: input("requestLog").checked });
+async function copyLog(text: string) {
+  const out = element<HTMLTextAreaElement>("request-log-out");
+  out.value = text;
+  out.select();
+  await api.editText(out, "copy");
+  const button = element("copyRequestLog");
+  button.textContent = api.t("setupCodeCopied");
+  setTimeout(() => {
+    button.textContent = api.t("copyRequestLog");
+  }, 2000);
 }
 
 // Older Textus has only onMessage.
 api["onDidReceiveMessage" in api ? "onDidReceiveMessage" : "onMessage"](
   (value) => {
     const m = value as State;
+    if (m.type === "requestLogText") {
+      void copyLog((value as { text: string }).text);
+      return;
+    }
     // Saved: the form closes onto the connection's card.
     if (m.type === "saved") {
       editing = false;
@@ -448,7 +469,7 @@ api["onDidReceiveMessage" in api ? "onDidReceiveMessage" : "onMessage"](
     last.textContent = m.lastRun
       ? `${api.t("lastRun")} · ${new Date(m.lastRun).toLocaleString(api.language)}`
       : "";
-    showResult(m.result, m.config.maxFileMiB);
+    showResult(api, element("results"), m.result, m.config.maxFileMiB);
     const note = element("note");
     note.hidden = !m.note;
     note.textContent = m.note ?? "";

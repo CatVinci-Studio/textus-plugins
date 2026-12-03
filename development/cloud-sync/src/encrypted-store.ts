@@ -16,6 +16,7 @@ import {
   type ObjectStore,
 } from "./model";
 import { testConnection } from "./transport";
+import { refusePlainFolder } from "./plain-store";
 
 export const ENCRYPTED_HEAD = "v2/head.bin";
 
@@ -96,6 +97,7 @@ export async function openEncryptedStore(
   }
   if (options.pin || (await raw.has(ENCRYPTED_HEAD)))
     throw new SyncError("encryptionMetadataMissing");
+  await refusePlainFolder(raw);
   // Before initializing any repository, prove that its server respects exclusion.
   await testConnection(raw);
   checkAbort(options.signal);

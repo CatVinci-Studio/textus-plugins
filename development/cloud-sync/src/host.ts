@@ -1,40 +1,27 @@
-import { pendingIn } from "./pending";
-import {
-  defaults,
-  normalizeConfig,
-  plainHttpSupported,
-  withConnection,
-} from "./config";
+import { defaults, plainHttpSupported } from "./config";
 import { receive, type Host } from "./messages";
 import { StatusBar } from "./status-bar";
-import { parseBase } from "./content";
-import { synchronize } from "./engine";
 import { DeletionQuestion } from "./guard";
-import { lockNoteIn } from "./lock";
 import { readGitignore, scopeOf } from "./scope";
-import { openEncryptedStore } from "./encrypted-store";
-import { openPlainStore } from "./plain-store";
 import { Workspace } from "./local";
 import { Pacer } from "./pacer";
 import { Lifecycle } from "./lifecycle";
 import { blockedHere } from "./device";
 import { masked, Settings } from "./settings";
 import { doneText, fewPerSecond } from "./status";
-import { RemoteStore, testConnection } from "./transport";
-import { recoverLock, testDraft, type Draft } from "./connection";
-import {
-  deviceName,
-  registerHistory,
-  restoreInto,
-  type Restore,
-} from "./history-host";
+import { RemoteStore } from "./transport";
+import { RequestLog } from "./request-log";
+import { openRemote, runChunks, runPlain, type Run } from "./run";
+import { QUOTA_CODES, QuotaPauses, pauseText } from "./quota";
+import type { Budget } from "./budget";
+import { recoverLock, testTyped, type Draft } from "./connection";
+import { deviceName, registerHistory, type Restore } from "./history-host";
 import {
   ID,
+  PLAIN_LOCK,
   type ViewState,
   SyncError,
-  checkAbort,
   type Config,
-  type ObjectStore,
   type Result,
 } from "./model";
 
@@ -54,6 +41,17 @@ class Controller implements Host {
   private abort?: AbortController;
   /** The latest run's workspace; its own trash and rename events arrive late. */
   private workspace?: Workspace;
+  /** This session's requests, while the person has the log on. */
+  readonly log = new RequestLog();
+  /** A service said it is busy (503) and the sync gave up: automatic
+   *  syncs wait till then, so they don't keep it busy. */
+  private busyUntil = 0;
+  /** Nutstore's quota: syncs paused near it go on when it frees. */
+  private quota: QuotaPauses;
+  private budget?: Budget;
+  /** The status while the quota holds syncs back (quota.ts). */
+  private waitLine = (code: string, at: number) =>
+    pauseText(this.t, this.api.env.language, code, at, this.budget?.paused);
   private disposed = false;
   state: ViewState = {
     root: null,
@@ -69,6 +67,9 @@ class Controller implements Host {
     readonly api: Textus.Api,
   ) {
     this.settings = new Settings(ctx, api.env.platform, api.env.appVersion);
+    this.quota = new QuotaPauses(ctx.storage.global, () => {
+      void this.sync(false, 0, true);
+    });
   }
   t = (key: string, ...args: unknown[]) => this.api.l10n.t(key, ...args);
   send(view: Textus.Webview, message: unknown) {
@@ -76,12 +77,16 @@ class Controller implements Host {
     void view.postMessage(message).catch(() => this.views.delete(view));
   }
   broadcast() {
+    this.state.requestLog = { on: this.log.on, size: this.log.size };
     for (const view of this.views)
       this.send(view, { type: "state", ...this.state });
     this.bar?.show();
   }
   message(key: string, error = false, ...args: unknown[]) {
-    this.state.message = this.t(key, ...args);
+    this.show(this.t(key, ...args), error);
+  }
+  private show(text: string, error = false) {
+    this.state.message = text;
     this.state.error = error;
     this.broadcast();
   }
@@ -90,17 +95,33 @@ class Controller implements Host {
     const e =
       error instanceof SyncError ? error : new SyncError("unknownError");
     this.stopped = e;
+    if (QUOTA_CODES.includes(e.code)) {
+      // The quota, not a failure: when it goes on, and how far it got.
+      this.quota.stopped(e);
+      this.show(this.waitLine(e.code, Number(e.args[0])));
+      return e.code;
+    }
     // Stopped as Textus left the screen: it goes on when Textus is back.
     if (e.code === "cancelled" && this.lifecycle?.away)
       this.message("pausedAway");
     else this.message(e.code, true, ...e.args);
     // Provider response bodies and raw network errors can contain credentials.
     this.ctx.log.warn(e.code);
+    if (e.code === "serviceBusy" || e.code === "rateLimited")
+      this.busyUntil = Date.now() + BUSY_PAUSE_MS;
     return e.code;
   }
   /** A sync; one stopped before deleting many files from the cloud asks
    *  the person, and runs again with what they agreed to. */
-  async sync(byHand = true, allowDeletions = 0): Promise<string | null> {
+  async sync(
+    byHand = true,
+    allowDeletions = 0,
+    resumed = false,
+  ): Promise<string | null> {
+    if (!byHand && !resumed && Date.now() < this.busyUntil) {
+      this.pacer.finished();
+      return "serviceBusy";
+    }
     const code = await this.operation(
       "sync",
       undefined,
@@ -124,13 +145,18 @@ class Controller implements Host {
     const config = root ? await this.settings.load(root) : { ...defaults };
     let configured = false;
     let account: string | undefined;
+    let waiting: string | undefined;
     if (root)
       try {
-        account = masked(
-          (await this.settings.credentials(root, config)).account,
-        );
+        const raw = (await this.settings.credentials(root, config)).account;
+        account = masked(raw);
         await this.settings.password(root, config);
         configured = true;
+        // A pause from before a restart: its sync goes on by itself.
+        this.budget = await this.quota.of(config, raw);
+        const at = this.budget?.waitUntil();
+        if (at) waiting = this.waitLine("requestBudget", at);
+        if (at) this.quota.schedule(at);
       } catch {
         /* Not configured. */
       }
@@ -139,9 +165,9 @@ class Controller implements Host {
       config,
       configured,
       busy: this.state.busy,
-      message: this.t(
-        !root ? "noFolder" : configured ? "ready" : "notConfigured",
-      ),
+      message:
+        waiting ??
+        this.t(!root ? "noFolder" : configured ? "ready" : "notConfigured"),
       error: false,
       progress: null,
       account: configured ? account : undefined,
@@ -178,6 +204,22 @@ class Controller implements Host {
     );
   }
   saved = () => (this.state.configured ? this.state.config : null);
+  /** On or off on this device, kept between sessions; off empties it. */
+  async setRequestLog(on: boolean) {
+    this.log.on = on;
+    if (!on) this.log.clear();
+    await this.ctx.storage.global.set("requestLog", on);
+    this.state.requestLog = { on, size: this.log.size };
+    this.broadcast();
+  }
+  requestLogText() {
+    const c = this.state.config;
+    return this.log.text([
+      `Textus Cloud Sync ${this.ctx.plugin.version ?? ""} request log`,
+      `Textus ${this.api.env.appVersion ?? "?"} · ${this.api.env.platform}`,
+      `service: ${c.provider} · layout: ${c.layout} · encrypted: ${c.encrypt} · transfers: ${c.parallel}`,
+    ]);
+  }
   private blocked = (root: string) =>
     blockedHere(this.settings.device, root, this.api.env.apiVersion);
   private async store() {
@@ -188,41 +230,39 @@ class Controller implements Host {
     if (blocked) throw new SyncError(blocked);
     const config = await this.settings.load(root);
     const credentials = await this.settings.credentials(root, config);
-    const store = new RemoteStore(config, credentials, this.api.net.fetch);
+    const budget = await this.quota.of(config, credentials.account);
+    this.budget = budget;
+    this.quota.check(budget);
+    const store = new RemoteStore(
+      config,
+      credentials,
+      this.api.net.fetch,
+      undefined,
+      { log: this.log, budget },
+    );
     // A busy server asked for a pause: said, so the sync isn't taken as stuck.
     store.onWait = (seconds) =>
       this.message("waiting", false, Math.ceil(seconds));
-    return { root, config, store };
+    return { root, config, store, budget };
   }
   /** The remote folder, opened plain or encrypted as the folder is set up. */
-  private async open(
+  private open(
     root: string,
     config: Config,
     store: RemoteStore,
     { test = false, quiet = false } = {},
   ) {
-    const key = await this.settings.baseKey(root, config);
-    const pin = await this.ctx.storage.global.get(`vault:${key}`);
-    if (pin != null && (typeof pin !== "string" || !/^[a-f0-9]{64}$/.test(pin)))
-      throw new SyncError("invalidBase");
-    let opened: ObjectStore;
-    if (config.encrypt) {
-      if (!quiet) this.message("unlockingEncryption");
-      const encrypted = await openEncryptedStore(
-        store,
-        await this.settings.password(root, config),
-        {
-          pin: pin as string | undefined,
-          signal: this.abort?.signal,
-        },
-      );
-      await this.ctx.storage.global.set(`vault:${key}`, encrypted.fingerprint);
-      opened = encrypted;
-    } else opened = await openPlainStore(store);
-    if (test || !this.tested.has(key)) await testConnection(opened);
-    this.tested.add(key);
-    checkAbort(this.abort?.signal);
-    return { key, opened };
+    return openRemote({
+      ctx: this.ctx,
+      settings: this.settings,
+      tested: this.tested,
+      root,
+      config,
+      store,
+      test,
+      signal: this.abort?.signal,
+      unlocking: () => quiet || this.message("unlockingEncryption"),
+    });
   }
   page = (name: string) => this.ctx.plugin.readText(name);
   get phone() {
@@ -231,6 +271,8 @@ class Controller implements Host {
   /** The remote folder as the history page reads it. */
   async remote() {
     const { root, config, store } = await this.store();
+    // A plain folder's versions are the service's own (Nutstore keeps them).
+    if (config.layout === "plain") throw new SyncError("historyPlain");
     return {
       root,
       store: (await this.open(root, config, store, { quiet: true })).opened,
@@ -252,23 +294,19 @@ class Controller implements Host {
     try {
       // A connection being typed in, tested before it is saved.
       if (draft) {
-        const root = this.state.root;
-        if (!root) throw new SyncError("noFolder");
-        const config = normalizeConfig(
-          withConnection(this.saved(), draft.config),
-          this.settings.device,
-        );
-        this.settings.check(config);
-        const keys = await this.settings.resolve(
-          root,
-          config,
-          draft.credentials,
-        );
-        await testDraft(config, keys, this.api.net.fetch, this.abort?.signal);
+        await testTyped({
+          settings: this.settings,
+          quota: this.quota,
+          root: this.state.root,
+          saved: this.saved(),
+          draft,
+          fetch: this.api.net.fetch,
+          signal: this.abort?.signal,
+        });
         this.message("tested");
         return null;
       }
-      const { root, config, store } = await this.store();
+      const { root, config, store, budget } = await this.store();
       if (kind === "unlock") {
         const said = await recoverLock(store, {
           language: this.api.env.language,
@@ -278,18 +316,18 @@ class Controller implements Host {
               okLabel: this.t("unlock"),
             }),
           signal: this.abort?.signal,
+          key: config.layout === "plain" ? PLAIN_LOCK : undefined,
         });
         if (said) this.message(said);
         return null;
       }
-      const { key, opened } = await this.open(root, config, store, {
+      const { key, opened, plain } = await this.open(root, config, store, {
         test: kind === "test",
       });
       if (kind === "test") {
         this.message("tested");
         return null;
       }
-      const base = parseBase(await this.ctx.storage.global.get(key));
       this.pacer.started();
       // The folder's .gitignore, read each sync: it changes as Git's does.
       const gitignore = config.gitignore
@@ -303,48 +341,37 @@ class Controller implements Host {
         scopeOf(config, gitignore),
         config.maxFileMiB * 1024 * 1024,
       );
-      if (restore) await restoreInto(this.workspace, opened, restore);
-      const cleaned = `cleaned:${key}`;
-      const cleanupDue =
-        Date.now() - Number((await this.ctx.storage.global.get(cleaned)) ?? 0) >
-        86_400_000;
-      const result = await synchronize({
-        store: opened,
-        local: this.workspace,
-        keep: { days: config.keepDays, chosen: config.keepPending === true },
-        // The folder's setting, once published, is this device's too.
-        onKeep: async (keep) => {
-          if (keep.days === config.keepDays && !config.keepPending) return;
-          const adopted = await this.settings.adoptKeep(
-            root,
-            keep,
-            config.keepDays,
-          );
-          if (adopted && this.state.root === root)
-            this.state.config = {
-              ...this.state.config,
-              keepDays: keep.days,
-              keepPending: false,
-            };
-        },
-        device: await deviceName(this.ctx, this.api),
-        cleanupDue,
-        parallel: config.parallel,
-        base,
+      const run: Run = {
+        ctx: this.ctx,
+        settings: this.settings,
+        root,
+        config,
+        key,
+        workspace: this.workspace,
         signal: this.abort.signal,
-        saveBase: (next) => this.ctx.storage.global.set(key, next),
-        pending: pendingIn(this.ctx.storage.global, key),
-        lockNote: lockNoteIn(this.ctx.storage.global, key),
+        device: await deviceName(this.ctx, this.api),
         allowDeletions,
+        stop: budget && (() => budget.low()),
         progress: fewPerSecond((phase, current, total) => {
           this.state.progress = total ? current / total : null;
           this.message(phase, false, current, total);
         }),
-      });
+        adoptedKeep: (days) => {
+          if (this.state.root === root)
+            this.state.config = {
+              ...this.state.config,
+              keepDays: days,
+              keepPending: false,
+            };
+        },
+      };
+      const result = plain
+        ? await runPlain(run, plain)
+        : await runChunks(run, opened, restore);
       result.tooLarge = [...this.workspace.large].sort();
+      await this.quota.finished(budget, result);
       const at = new Date().toISOString();
       await this.ctx.storage.global.set(`last:${key}`, { at, result });
-      if (cleanupDue) await this.ctx.storage.global.set(cleaned, Date.now());
       if ((await this.api.files.root()) !== root) {
         await this.refresh();
         return null;
@@ -352,7 +379,9 @@ class Controller implements Host {
       this.state.result = result;
       this.state.lastRun = at;
       const done = doneText(result, this.t);
-      if (done) this.message("done", false, done);
+      if (result.paused)
+        this.show(this.waitLine("requestBudget", budget!.resumeAt()));
+      else if (done) this.message("done", false, done);
       else this.message("unchanged");
       return null;
     } catch (error) {
@@ -436,16 +465,21 @@ class Controller implements Host {
     this.bar = new StatusBar(api, this.t, () =>
       this.disposed || this.settings.device.phone ? null : this.state,
     );
+    this.log.on = (await ctx.storage.global.get("requestLog")) === true;
     await this.refresh();
     this.lifecycle?.opened();
   }
   stop() {
     this.disposed = true;
+    this.quota.stop();
     this.pacer.stop();
     this.abort?.abort();
     this.bar?.stop();
   }
 }
+
+/** How long automatic syncs wait after a service said it was busy. */
+const BUSY_PAUSE_MS = 5 * 60_000;
 
 let controller: Controller | undefined;
 export function activate(ctx: Textus.PluginContext) {

@@ -30,6 +30,9 @@ export interface Host {
   cancel(): void;
   /** The folder's saved settings, or null before it has a connection. */
   saved(): Config | null;
+  /** The request log on or off; its text to copy. */
+  setRequestLog(on: boolean): Promise<void>;
+  requestLogText(): string;
 }
 
 export async function receive(host: Host, message: unknown) {
@@ -57,6 +60,19 @@ export async function receive(host: Host, message: unknown) {
       const path = state.result?.conflicts.find((p) => p === m.path);
       if (path && state.root)
         await api.layout.open(`${state.root.replace(/[/\\]$/, "")}/${path}`);
+      return;
+    }
+    // The request log, for a bug report: on, off, or copied.
+    if (m.type === "requestLog") {
+      await host.setRequestLog((m as { on?: unknown }).on === true);
+      return;
+    }
+    if (m.type === "copyRequestLog") {
+      for (const view of host.views)
+        host.send(view, {
+          type: "requestLogText",
+          text: host.requestLogText(),
+        });
       return;
     }
     if (m.type === "cancel") {

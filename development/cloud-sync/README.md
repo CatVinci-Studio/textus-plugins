@@ -23,6 +23,34 @@ typechecks this plugin and its tests, verifies that the committed runtime
 matches an in-memory rebuild, and runs the repository's unit tests, including
 Cloud Sync's encryption, transport, synchronization and local-file tests.
 
+Where things live in `src/`:
+
+- `http.ts` sends every request: signing, the per-provider pace from
+  `config.ts` (`providers[p].pace`: Nutstore one at a time, 200 ms apart),
+  `serviceBusy`/`rateLimited`, the request budget (`budget.ts`, for a
+  provider with `quota`: Nutstore's 600 per half hour, kept under 550 per
+  account; a `BlockedTemporarily` 503 stops the run at once), and notes for
+  the request log (`request-log.ts`, path shapes only). `quota.ts` keeps the
+  budgets in plugin storage, pauses a sync near the quota (`stop`, giving
+  `Result.paused`) and resumes it when the window frees.
+- `folders.ts` keeps what a run knows of the WebDAV folder tree
+  (`FolderMap`), so MKCOLs go top-down before a PUT instead of after its
+  409, and lists one folder (`listFolder`); `plain-remote.ts` reads tags per
+  folder (`tagsOf`) rather than per file.
+- `transport.ts` is the object store over it (`RemoteStore`: get, put,
+  create-if-absent, remove) used by Textus format; `plain-remote.ts`
+  (`PlainStore`) lists, writes and moves files as they are, with
+  `listing.ts` parsing PROPFIND and ListObjectsV2 without a DOM.
+- Textus format: `encrypted-store.ts`, `plain-store.ts`, `engine.ts`,
+  `history*.ts`. Plain files: `plain-sync.ts` and `plain-state.ts`, sharing
+  `planner.ts`'s `decide` and `lock.ts`. `run.ts` picks one per connection;
+  `host.ts` schedules syncs.
+- `dav-fixture.ts` is a WebDAV server that answers as a real Nutstore account
+  did (600 requests per half hour, then 503 `BlockedTemporarily`; Depth:
+  infinity read as 1; unquoted content ETags; 750-entry pages; a guessed
+  burst block) on a virtual clock; `nutstore.test.ts` runs both formats
+  against it.
+
 `npm run build` does no compilation: the standard catalog builder packages
 the committed plugin files, publishes its screenshot metadata and marks it
 official through `publisher: catvinci`. No separate community listing or

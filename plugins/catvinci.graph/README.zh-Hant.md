@@ -25,6 +25,7 @@
 
 ## 更新紀錄
 
+- **0.5.11** - With Textus 1.4.11, Cmd + and Cmd - (Ctrl on Windows) and a pinch over the graph's tab zoom the graph.
 - **0.5.10** - By touch, a first tap on a note lights it and its links and a second opens it; notes are easier to hit with a finger, and a second finger zooms instead of also moving the graph. Its settings open in Textus's own popover.
 - **0.5.9** - Esc while dragging a note or the view puts it back, and a touch the system cancels no longer leaves a drag stuck.
 - **0.5.8** - The graph in the sidebar spreads out to fit its panel, instead of starting as a small clump with labels on top of each other. Sorts names with Textus's own order instead of a copy of it, so the package is smaller.

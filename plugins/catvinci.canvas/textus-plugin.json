@@ -1,7 +1,7 @@
 {
   "id": "catvinci.canvas",
   "name": "%name%",
-  "version": "0.1.8",
+  "version": "0.1.9",
   "publisher": "catvinci",
   "author": "CatVinci Studio",
   "description": "%description%",
@@ -28,6 +28,7 @@
     "customEditors": [
       {
         "viewType": "catvinci.canvas.canvas",
+        "zoom": "page",
         "displayName": "%name%",
         "filenamePatterns": [
           "*.canvas"

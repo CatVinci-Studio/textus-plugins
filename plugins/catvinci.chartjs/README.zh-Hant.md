@@ -27,6 +27,7 @@
 
 ## 更新紀錄
 
+- **0.3.7** - Charts are sharp on high-resolution screens and in a zoomed document, and drawn again sharp as the document zooms (at once with Textus 1.4.11). The default height grows with the text size, as ECharts' does.
 - **0.3.6** - Its icon is Chart.js's own logo.
 - **0.3.5** - Its page no longer says which devices it runs on: the store shows that.
 - **0.3.4** - Its package lists the libraries it carries, with their licenses.

@@ -11,7 +11,8 @@
     "vendor": "node scripts/vendor.mjs",
     "typecheck:cloud-sync": "tsc --noEmit -p development/cloud-sync/tsconfig.json",
     "build:cloud-sync": "node scripts/cloud-sync.mjs",
-    "test:e2e:cloud-sync": "playwright test -c e2e/cloud-sync/playwright.config.ts"
+    "test:e2e:cloud-sync": "playwright test -c e2e/cloud-sync/playwright.config.ts",
+    "test:e2e:pages": "playwright test -c e2e/pages/playwright.config.ts"
   },
   "devDependencies": {
     "@excalidraw/excalidraw": "0.18.1",

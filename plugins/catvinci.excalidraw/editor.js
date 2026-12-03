@@ -26,15 +26,22 @@
   let version = -1;
   let timer = 0;
   let latest = null;
+  /** The scene version last sent to be saved, or shown from the file. */
+  let sent = -1;
 
   const theme = () => (document.documentElement.dataset.theme === "dark" ? "dark" : "light");
 
   function save() {
     clearTimeout(timer);
     timer = 0;
+    // Going away: the scene as Excalidraw holds it now, in case its last
+    // change hasn't come through onChange yet.
+    if (!latest && excalidraw && kit.getSceneVersion(excalidraw.getSceneElementsIncludingDeleted()) !== sent)
+      latest = { elements: excalidraw.getSceneElementsIncludingDeleted(), appState: excalidraw.getAppState(), files: excalidraw.getFiles() };
     if (!latest) return;
     const { elements, appState, files } = latest;
     latest = null;
+    sent = kit.getSceneVersion(elements);
     api.postMessage({ type: "save", json: kit.serializeAsJSON(elements, appState, files, "local") });
   }
 
@@ -45,6 +52,20 @@
     latest = { elements: elements, appState: appState, files: files };
     clearTimeout(timer);
     timer = setTimeout(save, SAVE_AFTER);
+  }
+
+  /** `state`'s zoom times `factor`, within Excalidraw's own limits, the
+   *  point at the middle of the canvas staying where it is. */
+  function zoomed(state, factor) {
+    const was = (state.zoom && state.zoom.value) || 1;
+    const now = Math.min(30, Math.max(0.1, was * factor));
+    const cx = (state.width || 0) / 2;
+    const cy = (state.height || 0) / 2;
+    return {
+      zoom: { value: now },
+      scrollX: state.scrollX + cx / now - cx / was,
+      scrollY: state.scrollY + cy / now - cy / was,
+    };
   }
 
   function onLinkOpen(element, event) {
@@ -81,7 +102,7 @@
     status.hidden = true;
     app.hidden = false;
     const elements = kit.restoreElements(scene.elements || [], null);
-    version = kit.getSceneVersion(elements);
+    version = sent = kit.getSceneVersion(elements);
     latest = null;
     clearTimeout(timer);
     if (!excalidraw) {
@@ -115,6 +136,16 @@
   });
   document.addEventListener("visibilitychange", () => document.hidden && save());
   window.addEventListener("pagehide", save);
+  // Closed within the save delay: the last stroke still goes (Textus 1.13
+  // waits for it; older Textus has only pagehide).
+  if (api.onWillClose) api.onWillClose(save);
+
+  // Cmd +/- and a pinch over the tab (zoom: "page") zoom the drawing about
+  // the middle of the canvas, as Excalidraw's own zoom buttons do.
+  window.pageZoom(api, (factor) => {
+    if (!excalidraw) return;
+    excalidraw.updateScene({ appState: zoomed(excalidraw.getAppState(), factor) });
+  });
 
   api.onDidReceiveMessage((m) => {
     if (!m) return;

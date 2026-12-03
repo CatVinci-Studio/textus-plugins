@@ -1,7 +1,7 @@
 {
   "id": "catvinci.excalidraw",
   "name": "%name%",
-  "version": "0.1.3",
+  "version": "0.2.0",
   "publisher": "catvinci",
   "author": "CatVinci Studio",
   "description": "%description%",
@@ -43,6 +43,7 @@
     "customEditors": [
       {
         "viewType": "catvinci.excalidraw.drawing",
+        "zoom": "page",
         "displayName": "%name%",
         "filenamePatterns": [
           "*.excalidraw",

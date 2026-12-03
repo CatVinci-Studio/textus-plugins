@@ -189,6 +189,27 @@ body.in-tab #bar {
 .cell-input {
   min-width: 9em;
 }
+/* A cell being edited is the field: a square ring in the accent on the
+   cell's own grid lines, the text where it was - no box, corners or fill
+   of the field's own. */
+.tx-table td.editing {
+  outline: 2px solid var(--ui-accent);
+  outline-offset: -1px;
+  cursor: text;
+}
+.cell-field {
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: none;
+  border-radius: 0;
+  outline: none;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+}
 .new-title {
   padding: var(--space-1) 0;
 }
@@ -265,9 +286,20 @@ body.in-tab #bar {
 .tx-chip.editing .cell-input {
   width: 10em;
 }
-/* Where a list cut short ends: seen, the next rows come. */
+/* Where a list cut short ends: seen, the next rows come (in a tab); in a
+   document, the button that shows the rest. */
 .more {
   height: 1px;
+}
+.tx-table tr.more-row td:has(.show-more) {
+  height: auto;
+  padding: var(--space-1) var(--space-2);
+}
+.lane .show-more,
+.rows-list + .show-more,
+.gallery + .show-more {
+  align-self: flex-start;
+  margin-top: var(--space-1);
 }
 .tx-table tr.more-row td {
   height: 0;
