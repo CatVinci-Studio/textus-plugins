@@ -37,10 +37,11 @@ Where things live in `src/`:
   `history*.ts`. Plain files: `plain-sync.ts` and `plain-state.ts`, sharing
   `planner.ts`'s `decide` and `lock.ts`. `run.ts` picks one per connection;
   `host.ts` schedules syncs.
-- `dav-fixture.ts` is a WebDAV server with Nutstore's limits (8 requests a
-  second, then 503 `BlockedTemporarily` for a minute; 600 per half hour;
-  750-entry pages) on a virtual clock; `nutstore.test.ts` runs both formats
-  against it, and reproduces 0.11's 503 with 0.11's pace.
+- `dav-fixture.ts` is a WebDAV server that answers as a real Nutstore account
+  did (600 requests per half hour, then 503 `BlockedTemporarily`; Depth:
+  infinity read as 1; unquoted content ETags; 750-entry pages; a guessed
+  burst block) on a virtual clock; `nutstore.test.ts` runs both formats
+  against it.
 
 `npm run build` does no compilation: the standard catalog builder packages
 the committed plugin files, publishes its screenshot metadata and marks it

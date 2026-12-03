@@ -90,12 +90,16 @@ export async function syncPlain(o: PlainOptions): Promise<Result> {
   const lock = new RemoteLock(remote, o.lockNote, signal, PLAIN_LOCK);
   await lock.take();
   let completed = false;
+  /** What this run finished, kept when it stops midway (a block, a lost
+   *  connection): the next run doesn't read those files again to know them. */
+  let finishedSoFar: PlainBase | undefined;
   const pool = new Pool(o.parallel ?? 4, TRANSFER_BYTES);
   try {
     const rawState = await remote.get(PLAIN_STATE);
     if (!rawState) {
       // A folder synced before must never be refilled from scratch.
-      if (Object.keys(lastSynced).length) throw new SyncError("remoteMissing");
+      if (Object.keys(lastSynced).length && !o.base.unfinished)
+        throw new SyncError("remoteMissing");
       if ((await remote.has(HEAD)) || (await remote.has(ENCRYPTED_HEAD)))
         throw new SyncError("remoteHoldsChunks");
     }
@@ -113,6 +117,9 @@ export async function syncPlain(o: PlainOptions): Promise<Result> {
       unchanged: 0,
     };
     const next: Record<string, Known> = { ...base };
+    finishedSoFar = { format: PLAIN_FORMAT, files: next };
+    if (Object.keys(parked).length) finishedSoFar.parked = parked;
+    if (!rawState) finishedSoFar.unfinished = true;
     const deleted = new Set<string>();
     const record = (path: string, hashed: string, tag: string) => {
       next[path] = { hash: hashed, tag };
@@ -308,6 +315,8 @@ export async function syncPlain(o: PlainOptions): Promise<Result> {
     return result;
   } finally {
     await pool.settle();
+    if (!completed && finishedSoFar)
+      await o.saveBase(finishedSoFar).catch(() => {});
     try {
       await lock.release();
     } catch {

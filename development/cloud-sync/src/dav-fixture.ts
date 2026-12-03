@@ -1,15 +1,21 @@
 // Tests only: a WebDAV server in memory, on a local port, that can act as
-// Nutstore (坚果云) as far as its documented and observed limits go:
-// - 600 requests in 30 minutes for a free account (help.jianguoyun.com/?p=2064);
-// - a burst of requests answered 503 with <s:exception>BlockedTemporarily
-//   </s:exception>, and every request after it too, for a while
-//   (Zotero and Joplin forum reports quote that body); how big a burst is
-//   isn't published - Nutstore's own Obsidian plugin keeps to one request
-//   at a time, 200 ms apart, which this takes as the limit's safe side;
-// - PROPFIND with Depth: infinity refused (RFC 4918's propfind-finite-depth);
-// - at most 750 entries a listing, the rest on pages a Link header names;
-// - MKCOL of a folder that exists answered 409, not 405; no new folder at
-//   the top (the account's sync folders are made in Nutstore's app);
+// Nutstore (坚果云) as a real free account answered on 2026-12-02
+// (reports/2026-12-02-cloud-sync, "Real Nutstore test"):
+// - 600 requests in 30 minutes (help.jianguoyun.com/?p=2064); the next is
+//   answered 503 <s:exception>BlockedTemporarily</s:exception>, with no
+//   Retry-After, and so is every one after it for many minutes;
+// - no burst block was seen at up to 9 requests a second; the one kept
+//   here (12 a second, then a minute's block) is a guess above that;
+// - PROPFIND with Depth: infinity answered as Depth: 1 (207), silently;
+// - at most 750 entries a listing, the rest on pages a Link header names
+//   (Nutstore's own Obsidian plugin; not reached in the real test);
+// - a folder's href without its trailing slash, lowercase %-escapes;
+// - ETag unquoted, the same for the same content wherever it is; GET
+//   names it, HEAD names only Last-Modified, PUT neither (201 new, 204
+//   replaced);
+// - MKCOL of a folder that exists answered 201; of one whose parent is
+//   missing 409 AncestorsNotFound; no new folder at the top (the account's
+//   sync folders are made in Nutstore's app);
 // - MOVE with Overwrite: F onto a file answered 409 DuplicateName.
 // Its clock is the test's, so a minute-long block costs no time.
 import { createServer, type IncomingMessage, type Server } from "node:http";
@@ -25,7 +31,7 @@ export interface DavLimits {
   halfHour: number;
 }
 export const NUTSTORE_LIMITS: DavLimits = {
-  burst: 8,
+  burst: 12,
   block: 60_000,
   halfHour: 600,
 };
@@ -116,10 +122,12 @@ export class DavFixture {
     const bytes = Buffer.from(text);
     this.files.set(path, {
       bytes,
-      etag: createHash("md5")
-        .update(bytes)
-        .update(String(this.now))
-        .digest("hex"),
+      etag: this.nutstore
+        ? createHash("md5").update(bytes).digest("base64url")
+        : createHash("md5")
+            .update(bytes)
+            .update(String(this.now))
+            .digest("hex"),
       modified: this.now,
     });
     let dir = path.replace(/[^/]+$/, "");
@@ -197,14 +205,15 @@ export class DavFixture {
     const parent = path.replace(/[^/]+\/?$/, "");
     if (method === "MKCOL") {
       const dir = path.endsWith("/") ? path : `${path}/`;
-      if (this.folders.has(dir)) return done(nut ? 409 : 405);
+      if (this.folders.has(dir)) return done(nut ? 201 : 405);
       if (!this.folders.has(parent) || (nut && parent === "/dav/"))
         return done(409);
       this.folders.add(dir);
       return done(201);
     }
     if (method === "PROPFIND") {
-      if (depth !== "0" && depth !== "1")
+      if (nut && depth !== "0") depth = "1";
+      else if (depth !== "0" && depth !== "1")
         return done(403, "propfind-finite-depth");
       const dir = path.endsWith("/") ? path : `${path}/`;
       const file = this.files.get(path);
@@ -241,17 +250,23 @@ export class DavFixture {
     if (method === "GET" || method === "HEAD") {
       const file = this.files.get(path);
       if (!file) return done(404);
+      const modified = new Date(file.modified).toUTCString();
+      if (nut)
+        return method === "HEAD"
+          ? done(200, undefined, { "last-modified": modified })
+          : done(200, file.bytes, { etag: file.etag });
       return done(200, method === "HEAD" ? undefined : file.bytes, {
         etag: `"${file.etag}"`,
-        "last-modified": new Date(file.modified).toUTCString(),
+        "last-modified": modified,
       });
     }
     if (method === "PUT") {
       if (!this.folders.has(parent)) return done(409);
+      const replaced = this.files.has(path);
       this.put(path, body);
-      // Nutstore's PUT answer names no ETag here: the client asks.
+      // Nutstore's PUT answer names no ETag: the client asks.
       return done(
-        201,
+        nut && replaced ? 204 : 201,
         undefined,
         nut ? {} : { etag: `"${this.files.get(path)!.etag}"` },
       );
@@ -282,9 +297,15 @@ export class DavFixture {
     return done(405);
   }
   private entry(path: string, file?: Stored) {
-    const href = encodeURI(path);
+    const nut = !!this.nutstore;
+    const href = nut
+      ? encodeURI(path.replace(/(.)\/$/, "$1")).replace(/%[0-9A-F]{2}/g, (e) =>
+          e.toLowerCase(),
+        )
+      : encodeURI(path);
+    const tag = nut ? file?.etag : `"${file?.etag}"`;
     const props = file
-      ? `<d:resourcetype/><d:getcontentlength>${file.bytes.length}</d:getcontentlength><d:getetag>"${file.etag}"</d:getetag><d:getlastmodified>${new Date(file.modified).toUTCString()}</d:getlastmodified>`
+      ? `<d:resourcetype/><d:getcontentlength>${file.bytes.length}</d:getcontentlength><d:getetag>${tag}</d:getetag><d:getlastmodified>${new Date(file.modified).toUTCString()}</d:getlastmodified>`
       : `<d:resourcetype><d:collection/></d:resourcetype>`;
     return `<d:response><d:href>${href}</d:href><d:propstat><d:prop>${props}</d:prop><d:status>HTTP/1.1 200 OK</d:status></d:propstat></d:response>`;
   }

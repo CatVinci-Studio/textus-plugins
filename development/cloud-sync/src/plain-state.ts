@@ -16,6 +16,9 @@ export interface PlainBase {
   /** Files this device leaves out, as they were last synced: kept for
    *  when they are included again. */
   parked?: Record<string, Known>;
+  /** A first sync stopped midway (plain-sync.ts): what it sent is kept,
+   *  and the folder's record isn't there yet - that isn't a folder lost. */
+  unfinished?: true;
 }
 
 /** The folder's own record, `.textus-sync/state.json` in it: what each
@@ -57,6 +60,7 @@ export function parsePlainBase(raw: unknown): PlainBase {
     if (b.format !== PLAIN_FORMAT) throw new Error();
     const base: PlainBase = { format: PLAIN_FORMAT, files: knownMap(b.files) };
     if (b.parked) base.parked = knownMap(b.parked);
+    if (b.unfinished === true) base.unfinished = true;
     return base;
   } catch {
     throw new SyncError("invalidBase");

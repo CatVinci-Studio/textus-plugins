@@ -81,6 +81,11 @@ export class Requester {
   skew = 0;
   /** Until when every request waits: the server asked to be left. */
   private quietUntil = 0;
+  /** Why requests stopped: still busy after the pace's tries. Nutstore's
+   *  block lasts minutes, so the run's other requests (a probe's cleanup,
+   *  the lock's release) fail at once rather than each wait it out again
+   *  and spend the account's quota. */
+  private gaveUp?: SyncError;
   private cache = new Map<string, ArrayBuffer>();
   private gate: Gate;
   readonly pace: Pace;
@@ -150,6 +155,7 @@ export class Requester {
     { repeat = REPEATABLE.has(method), unsure }: SendOptions = {},
   ): Promise<Response> {
     let busyCount = 0;
+    if (this.gaveUp) throw this.gaveUp;
     for (let attempt = 0; ; attempt++) {
       const quiet = this.quietUntil - this.clock();
       if (quiet > 0) await this.sleep(quiet);
@@ -184,13 +190,14 @@ export class Requester {
       const busy = [429, 503].includes(response.status);
       const gateway = [502, 504].includes(response.status);
       if (busy) {
+        const asked = retryAfter(response.headers["retry-after"]);
         if (++busyCount >= this.pace.busyTries)
-          throw new SyncError(
+          throw (this.gaveUp = new SyncError(
             response.status === 429 ? "rateLimited" : "serviceBusy",
             [response.status],
-          );
-        const asked = retryAfter(response.headers["retry-after"]);
-        if (asked > LONGEST_WAIT_S) throw new SyncError("rateLimited");
+          ));
+        if (asked > LONGEST_WAIT_S)
+          throw (this.gaveUp = new SyncError("rateLimited"));
         const wait = Math.max(
           backoff(this.pace.busyWait, busyCount - 1),
           asked * 1000,

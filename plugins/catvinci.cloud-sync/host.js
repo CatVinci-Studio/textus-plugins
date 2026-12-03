@@ -1219,6 +1219,11 @@ var Requester = class {
     __publicField(this, "skew", 0);
     /** Until when every request waits: the server asked to be left. */
     __publicField(this, "quietUntil", 0);
+    /** Why requests stopped: still busy after the pace's tries. Nutstore's
+     *  block lasts minutes, so the run's other requests (a probe's cleanup,
+     *  the lock's release) fail at once rather than each wait it out again
+     *  and spend the account's quota. */
+    __publicField(this, "gaveUp");
     __publicField(this, "cache", /* @__PURE__ */ new Map());
     __publicField(this, "gate");
     __publicField(this, "pace");
@@ -1270,6 +1275,7 @@ var Requester = class {
    *  lock). Still busy after that: the sync stops ("serviceBusy"). */
   async send(method, url, body, extra = {}, { repeat = REPEATABLE.has(method), unsure } = {}) {
     let busyCount = 0;
+    if (this.gaveUp) throw this.gaveUp;
     for (let attempt = 0; ; attempt++) {
       const quiet = this.quietUntil - this.clock();
       if (quiet > 0) await this.sleep(quiet);
@@ -1297,13 +1303,14 @@ var Requester = class {
       const busy = [429, 503].includes(response.status);
       const gateway = [502, 504].includes(response.status);
       if (busy) {
+        const asked = retryAfter(response.headers["retry-after"]);
         if (++busyCount >= this.pace.busyTries)
-          throw new SyncError(
+          throw this.gaveUp = new SyncError(
             response.status === 429 ? "rateLimited" : "serviceBusy",
             [response.status]
           );
-        const asked = retryAfter(response.headers["retry-after"]);
-        if (asked > LONGEST_WAIT_S) throw new SyncError("rateLimited");
+        if (asked > LONGEST_WAIT_S)
+          throw this.gaveUp = new SyncError("rateLimited");
         const wait = Math.max(
           backoff(this.pace.busyWait, busyCount - 1),
           asked * 1e3
@@ -3592,6 +3599,7 @@ function parsePlainBase(raw) {
     if (b.format !== PLAIN_FORMAT) throw new Error();
     const base = { format: PLAIN_FORMAT, files: knownMap(b.files) };
     if (b.parked) base.parked = knownMap(b.parked);
+    if (b.unfinished === true) base.unfinished = true;
     return base;
   } catch {
     throw new SyncError("invalidBase");
@@ -3644,11 +3652,13 @@ async function syncPlain(o) {
   const lock = new RemoteLock(remote, o.lockNote, signal, PLAIN_LOCK);
   await lock.take();
   let completed = false;
+  let finishedSoFar;
   const pool = new Pool(o.parallel ?? 4, TRANSFER_BYTES);
   try {
     const rawState = await remote.get(PLAIN_STATE);
     if (!rawState) {
-      if (Object.keys(lastSynced).length) throw new SyncError("remoteMissing");
+      if (Object.keys(lastSynced).length && !o.base.unfinished)
+        throw new SyncError("remoteMissing");
       if (await remote.has(HEAD) || await remote.has(ENCRYPTED_HEAD))
         throw new SyncError("remoteHoldsChunks");
     }
@@ -3665,6 +3675,9 @@ async function syncPlain(o) {
       unchanged: 0
     };
     const next = { ...base };
+    finishedSoFar = { format: PLAIN_FORMAT, files: next };
+    if (Object.keys(parked).length) finishedSoFar.parked = parked;
+    if (!rawState) finishedSoFar.unfinished = true;
     const deleted = /* @__PURE__ */ new Set();
     const record = (path, hashed, tag) => {
       next[path] = { hash: hashed, tag };
@@ -3836,6 +3849,9 @@ async function syncPlain(o) {
     return result;
   } finally {
     await pool.settle();
+    if (!completed && finishedSoFar)
+      await o.saveBase(finishedSoFar).catch(() => {
+      });
     try {
       await lock.release();
     } catch {
