@@ -2499,12 +2499,24 @@ var RemoteStore = class {
       let made = this.making.get(dir);
       if (!made) {
         made = this.mkcol(dir, this.folders.has(dir) === false);
+        if (!dir) made = made.then((ok) => ok || this.makeRoot());
         this.making.set(dir, made);
         made.then((ok) => ok || this.making.delete(dir)).catch(() => {
         });
       }
       if (!await made) return this.parents(key);
     }
+  }
+  /** The remote folder, refused for a missing parent: its parents first
+   *  (from the deepest up), then it, as new and empty. */
+  async makeRoot() {
+    const parts = this.config.prefix.split("/").filter(Boolean);
+    if (parts.length < 2) return false;
+    const paths = parts.slice(0, -1).map(
+      (_, i) => parts.slice(0, i + 1).map(encodeURIComponent).join("/") + "/"
+    );
+    await this.ensure(paths, paths.length - 1);
+    return this.mkcol("", true);
   }
   async mkcol(dir, missing) {
     const res = await this.request(

@@ -99,3 +99,23 @@ it("makes each block folder once, and checks the lock once a moment, Textus form
     await count(() => local.sync(opened, undefined, { parallel: 2 })),
   ).toBeLessThanOrEqual(13);
 });
+
+it("makes a new remote folder and the folders above it once, top down", async () => {
+  dav.folders.add("/dav/我的坚果云/");
+  const start = dav.log.length;
+  // The app's first look at a connection: its folder, and the one above
+  // it, aren't there yet.
+  await testConnection(
+    new PlainStore(store("我的坚果云/新的/笔记", "plain")),
+    `${PLAIN_DIR}/probes`,
+  );
+  const made = dav.log.slice(start);
+  const mkcols = made.filter((r) => r.method === "MKCOL");
+  // Each of the four folders made by one MKCOL; a refused one for the
+  // remote folder, whose parent was missing. Before: 8 MKCOLs, 3 more
+  // PROPFINDs.
+  expect(mkcols.length).toBeLessThanOrEqual(5);
+  expect(
+    made.filter((r) => r.method === "PROPFIND").length,
+  ).toBeLessThanOrEqual(2);
+});
