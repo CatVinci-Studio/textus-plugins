@@ -194,3 +194,80 @@ export function memoryStorage() {
     },
   };
 }
+
+/** A plain folder in memory: files by path, each with a tag that changes
+ *  with every write, as an ETag does. `calls` counts what a sync asked. */
+export class MemoryPlain extends MemoryStore {
+  tags = new Map<string, string>();
+  calls: string[] = [];
+  private n = 0;
+  /** A file written by another app (the service's web app). */
+  edit(path: string, value: string | Uint8Array) {
+    this.values.set(path, typeof value === "string" ? bytes(value) : value);
+    this.tags.set(path, `t${++this.n}`);
+  }
+  async put(key: string, value: Uint8Array) {
+    await super.put(key, value);
+    this.tags.set(key, `t${++this.n}`);
+  }
+  async create(key: string, value: Uint8Array) {
+    const made = await super.create(key, value);
+    if (made) this.tags.set(key, `t${++this.n}`);
+    return made;
+  }
+  async remove(key: string) {
+    this.calls.push(`DELETE ${key}`);
+    await super.remove(key);
+    this.tags.delete(key);
+  }
+  async list(enters: (dir: string) => boolean) {
+    this.calls.push("LIST");
+    const files = new Map<string, { size: number; tag: string }>();
+    // Each folder's own entries: its files and the folders in it.
+    const children = new Map<string, Set<string>>([["", new Set()]]);
+    const add = (dir: string, name: string) =>
+      children.set(dir, (children.get(dir) ?? new Set()).add(name));
+    for (const [path, value] of this.values) {
+      const parts = path.split("/");
+      const dirs = parts
+        .slice(0, -1)
+        .map((_, i) => parts.slice(0, i + 1).join("/"));
+      for (let i = 0; i < parts.length; i++)
+        add(parts.slice(0, i).join("/"), parts[i]);
+      if (parts[0] === ".textus-sync" || !dirs.every(enters)) continue;
+      files.set(path, { size: value.length, tag: this.tags.get(path) ?? "" });
+    }
+    const entries = new Map(
+      [...children].map(([dir, names]) => [dir, names.size]),
+    );
+    return { files, entries };
+  }
+  async read(path: string) {
+    this.calls.push(`GET ${path}`);
+    const value = this.values.get(path);
+    return value ? { bytes: value.slice(), tag: this.tags.get(path)! } : null;
+  }
+  async stat(path: string) {
+    const value = this.values.get(path);
+    return value ? { size: value.length, tag: this.tags.get(path)! } : null;
+  }
+  async write(path: string, value: Uint8Array) {
+    this.calls.push(`PUT ${path}`);
+    await this.put(path, value);
+    return this.stat(path);
+  }
+  async rename(from: string, to: string) {
+    this.calls.push(`MOVE ${from} ${to}`);
+    const value = this.values.get(from);
+    if (!value || this.values.has(to)) return false;
+    this.values.set(to, value);
+    this.tags.set(to, this.tags.get(from)!);
+    this.values.delete(from);
+    this.tags.delete(from);
+    return true;
+  }
+  folders: string[] = [];
+  async removeFolder(path: string) {
+    this.folders.push(path);
+  }
+}

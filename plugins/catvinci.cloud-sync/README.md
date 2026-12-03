@@ -41,6 +41,21 @@ On an iPhone, iPad or Android phone (Textus 1.4.7 or later), Cloud Sync syncs wh
 - **iCloud Drive**: a folder there is already synced by iCloud. Cloud Sync says so and still works, but sync a folder one way, not both.
 - **Android**: allow Textus to access all files, then open the folder; a folder opened without that can't be synced.
 
+## Plain files or Textus format
+
+**Cloud folder**, in the connection, sets how the cloud holds your folder:
+
+- **Plain files**, which new WebDAV and Nutstore connections start with: your files and folders as they are, so Nutstore's web app, its own apps and any other WebDAV client see your notes. A change made there arrives with the next sync: Cloud Sync compares each file's ETag (or its size and time) with the one it last saw, and reads the file to learn what changed. Conflict copies, deletions (into the service's own recycle bin) and renames (a `MOVE` in the cloud) work as in Textus format. On a WebDAV server a file is written beside its place and then moved over it, so nobody reads half a file; on Nutstore it is written in place, which keeps Nutstore's own versions of the file. It can't do: end-to-end encryption, or Cloud History (use the service's own file versions). Each sync lists the folder, one request per folder; with nothing changed that is all it sends, without a lock. An edit made in another app in the seconds a sync writes that same file can be overwritten; Nutstore's file versions keep it. Cloud Sync keeps a small hidden `.textus-sync/` folder there: its lock, and a record of which content each file's ETag stood for, so a device joining the folder needn't download the files it already has.
+- **Textus format**, which S3 starts with and every connection made before 0.12 keeps: files in pieces named by their content, older versions in Cloud History, optional end-to-end encryption; only Textus reads it.
+
+A cloud folder is never converted: to change, pick a new, empty remote folder. A folder in one format is refused in the other.
+
+## Nutstore
+
+Nutstore counts requests per account (600 in 30 minutes on a free account, 1,500 on a paid one), and answers a burst of requests with HTTP 503 for a while, well before that count. Cloud Sync sends Nutstore one request at a time, 200 ms apart, as Nutstore's own Obsidian plugin does. If Nutstore still answers 503, the sync waits a minute (the status says so) and tries again, then stops; automatic sync tries again after 5 minutes, and **Sync now** at once.
+
+**Recovery › Request log** records each request this device sends: its kind, the shape of its path (`<folder>/<name>/<name>.md`), the answer and the time; never an account, key, file name or content. Turn it on, sync, choose **Copy Request Log** and paste it into a bug report.
+
 ## Cloud history
 
 Each time a sync replaces or deletes a file, its earlier content stays in the
@@ -70,7 +85,7 @@ telemetry, analytics, remote code or self-updates.
 
 S3 takes a custom endpoint (empty means AWS), region, bucket, path-style or
 virtual-host addressing and an optional session token under **More options**.
-The remote folder holds the plugin's storage format, not a plain file mirror;
+In Textus format the remote folder holds the plugin's storage format, not the files as they are (see *Plain files or Textus format*);
 use a different one for each workspace.
 
 Credentials are stored through `ctx.secrets`, separately from sync state.
@@ -172,8 +187,8 @@ more on S3):
 | Sync                                  | S3  | WebDAV / Nutstore |
 | ------------------------------------- | --- | ----------------- |
 | Nothing changed                       | 3   | 3                 |
-| One edited document (one 2 MiB block) | 18  | 20                |
-| One deleted file                      | 20  | 22                |
+| One edited document (one 2 MiB block) | 18  | 19                |
+| One deleted file                      | 20  | 21                |
 
 With nothing changed on either side, a sync only reads the folder's current
 revision and takes no lock. Each further changed block adds 1 request: a block
@@ -262,8 +277,9 @@ new remote folder to change passwords.
 A remote lock serializes devices. S3 uses `If-None-Match: *`; WebDAV uses a
 temporary upload followed by `MOVE` with `Overwrite: F`, including Nutstore's
 409 response for an existing target. The connection test verifies exclusion
-before a sync can touch workspace data. No listing API or unbounded directory
-listing is required.
+before a sync can touch workspace data. Textus format needs no listing API or
+unbounded directory listing; plain files list each folder, one level at a
+time (Depth 1, following Nutstore's pages), or S3's `ListObjectsV2`.
 
 Encrypted blocks and an immutable snapshot are written before `v2/head.bin` is
 published. The local baseline advances only after publication succeeds.
@@ -328,6 +344,7 @@ and `THIRD_PARTY_NOTICES.md`. The storage design was informed by Petrichor/Sylva
 
 ## Changes
 
+- **0.12.0** - Nutstore works again: its HTTP 503 was its answer to a burst of requests, not a refused request, so Cloud Sync now sends Nutstore one request at a time, 200 ms apart, as Nutstore's own plugin does, waits a minute after a 503, and says so instead of "HTTP 503". **Plain files**, the new default for WebDAV and Nutstore connections, keeps the cloud folder as your files and folders, readable in Nutstore's web app and any other app; edits made there sync back, and a sync with nothing changed costs one listing. It has no end-to-end encryption or Cloud History. Existing connections keep their format; nothing is converted. **Recovery › Request log** records the requests a device sends (no names, keys or content) to copy into a bug report. A lock taken on WebDAV costs one request less.
 - **0.11.0** - A WebDAV or S3-compatible server can have a plain `http://` address, such as a NAS at home: a line under the address warns that the password and files then travel unencrypted. An `http://` address is never changed to `https://`, and a redirect from `https://` to `http://` is refused. `http://` addresses need Textus 1.4.9 or newer; an older Textus refuses them with a message, and `https://` addresses work as before.
 - **0.10.0** - On iPhone, iPad and Android phones (Textus 1.4.7 or later): it syncs when the folder opens, when you come back to Textus and after you save, never in the background. **Copy Setup Code** carries a connection to another device without its account, keys or password. Disconnecting forgets the folder's sync record too, so connecting again starts with a first sync, which deletes nothing.
 - **0.8.1** - A file over 128 MiB no longer stops the whole sync: it stays where it is on every device and is listed under the status. A conflict copy opens from the page with a click. Ready for phones, not offered there yet: a sync when a folder opens and when you come back to Textus, none in the background; settings that survive an iPhone update; a smaller largest file and fewer transfers at once; deleted files kept in "Sync trash/" where there is no system Trash.

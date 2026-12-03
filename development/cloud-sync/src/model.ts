@@ -13,9 +13,22 @@ export const MAX_HISTORY_SIZE = 8 * 1024 * 1024;
 export const TRASH_DAYS = 30;
 /** Newest trash entries kept, so a renamed big folder can't fill the manifest. */
 export const MAX_TRASH = 2000;
+/** A plain folder's own files, hidden in it: what Textus keeps there. */
+export const PLAIN_DIR = ".textus-sync";
+export const PLAIN_FORMAT = "textus-cloud-sync/plain-1";
+/** Each file's content hash and the cloud's tag for it, for every device. */
+export const PLAIN_STATE = `${PLAIN_DIR}/state.json`;
+export const PLAIN_LOCK = `${PLAIN_DIR}/lock.json`;
+/** How the cloud folder holds the files: `chunks`, Textus's own format
+ *  (pieces named by content, a manifest, versions, optional encryption);
+ *  `plain`, the files as they are, readable by any app. */
+export const LAYOUTS = ["chunks", "plain"] as const;
+export type Layout = (typeof LAYOUTS)[number];
 
 export interface Config {
   provider: "s3" | "webdav" | "nutstore";
+  /** Chosen with the connection; one saved before 0.12 is "chunks". */
+  layout: Layout;
   endpoint: string;
   region: string;
   bucket: string;
@@ -139,6 +152,8 @@ export interface LocalFiles {
   /** Whether this device syncs `path`: a path it leaves out is neither
    *  sent, fetched nor deleted, wherever it is. */
   wants(path: string): boolean;
+  /** Whether a folder may hold files it wants: a cloud listing goes in. */
+  enters?(dir: string): boolean;
   /** Leaves out, as `wants` then says, the cloud's files too large here. */
   limitRemote?(remote: Record<string, Entry>): void;
   read(path: string): Promise<Uint8Array | null>;
@@ -220,4 +235,6 @@ export interface ViewState {
   plainHttp?: boolean;
   /** Something to know about the folder, shown under the status. */
   note?: string;
+  /** The request log is on (RequestLog), and how many it holds. */
+  requestLog?: { on: boolean; size: number };
 }

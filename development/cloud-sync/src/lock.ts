@@ -44,8 +44,9 @@ const same = (a: Uint8Array | null, b: Uint8Array) =>
   !!a && new TextDecoder().decode(a) === new TextDecoder().decode(b);
 const pause = (ms: number) => new Promise((done) => setTimeout(done, ms));
 
-/** One run's hold on the remote folder: `v1/lock.json`, created only where
- *  none is. Another device's lock is never removed here. */
+/** One run's hold on the remote folder: `key` (v1/lock.json, a plain
+ *  folder's .textus-sync/lock.json), created only where none is. Another
+ *  device's lock is never removed here. */
 export class RemoteLock {
   readonly owner: Owner = {
     id: crypto.randomUUID(),
@@ -56,15 +57,16 @@ export class RemoteLock {
     private store: ObjectStore,
     private note?: LockNote,
     private signal?: AbortSignal,
+    private key = LOCK,
   ) {}
   private bytes = () => encode(this.owner);
   private noted() {
     return this.note?.save({ ...this.owner, seen: Date.now() });
   }
   async take() {
-    if (!(await this.store.create(LOCK, this.bytes()))) {
+    if (!(await this.store.create(this.key, this.bytes()))) {
       if (!(await this.reclaim())) throw new SyncError("locked");
-      if (!(await this.store.create(LOCK, this.bytes())))
+      if (!(await this.store.create(this.key, this.bytes())))
         throw new SyncError("locked");
     }
     // Best effort: without it, a lock left by this run needs recovering.
@@ -82,7 +84,7 @@ export class RemoteLock {
     if (
       !noted ||
       !same(
-        await this.store.get(LOCK),
+        await this.store.get(this.key),
         encode({ id: noted.id, startedAt: noted.startedAt }),
       )
     )
@@ -93,12 +95,12 @@ export class RemoteLock {
       const now = parseNote(await this.note?.load());
       if (now?.id !== noted.id || now.seen !== noted.seen) return false;
     }
-    await this.store.remove(LOCK);
+    await this.store.remove(this.key);
     return true;
   }
   /** Throws unless the remote lock is still this run's. */
   async check() {
-    if (!same(await this.store.get(LOCK), this.bytes()))
+    if (!same(await this.store.get(this.key), this.bytes()))
       throw new SyncError("lockLost");
   }
   /** Removed only while it is still this run's; the note stays when that
@@ -106,7 +108,7 @@ export class RemoteLock {
   async release() {
     clearInterval(this.renew);
     await this.check();
-    await this.store.remove(LOCK);
+    await this.store.remove(this.key);
     await this.note?.save(null);
   }
 }

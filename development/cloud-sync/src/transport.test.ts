@@ -423,6 +423,7 @@ describe("storage protocols over HTTP", () => {
       normalizeConfig({ provider: "nutstore" }),
       { account: `rate-test-${crypto.randomUUID()}`, secret },
       localFetch,
+      async () => {},
     );
     for (let i = 0; i < 600; i++)
       expect(await store.has("missing-block")).toBe(false);
@@ -431,8 +432,9 @@ describe("storage protocols over HTTP", () => {
   // README's request table: each sync as the plugin runs it, with a new store.
   it.each([
     ["s3", [3, 18, 20]],
-    ["webdav", [3, 20, 22]],
-    ["nutstore", [3, 20, 22]],
+    // A lock taken by MOVE leaves no file to delete (0.12: one DELETE less).
+    ["webdav", [3, 19, 21]],
+    ["nutstore", [3, 19, 21]],
   ] as const)("counts %s requests per sync", async (provider, expected) => {
     mode = "normal";
     const prefix = `notes/${crypto.randomUUID()}`;

@@ -41,6 +41,21 @@ iPhone, iPad, Android 휴대폰(Textus 1.4.7 이상)에서는 폴더를 열 때,
 - **iCloud Drive**: 그 안의 폴더는 이미 iCloud가 동기화합니다. 클라우드 동기화는 그렇다고 알려 주고 그대로 동작하지만, 한 폴더는 한 가지 방법으로만 동기화하세요.
 - **Android**: Textus에 모든 파일 접근을 허용한 뒤 폴더를 여세요. 허용 없이 연 폴더는 동기화할 수 없습니다.
 
+## 일반 파일 또는 Textus 형식
+
+연결의 **클라우드 저장 형식**에서 클라우드에 폴더를 어떻게 둘지 고릅니다.
+
+- **일반 파일**(새 WebDAV와 Nutstore 연결의 기본값): 파일과 폴더를 그대로 두므로 Nutstore 웹 앱, Nutstore 앱, 다른 WebDAV 클라이언트에서도 노트가 보입니다. 거기서 바꾼 내용은 다음 동기화 때 들어옵니다. 클라우드 동기화는 각 파일의 ETag(없으면 크기와 시간)를 지난번 것과 비교하고, 달라졌으면 파일을 읽어 무엇이 바뀌었는지 확인합니다. 충돌 사본, 삭제(서비스 자체 휴지통으로), 이름 바꾸기(클라우드에서는 `MOVE`)는 Textus 형식과 같습니다. WebDAV 서버에서는 파일을 옆에 쓴 뒤 그 위로 옮기므로 반쯤 쓴 파일을 읽는 일이 없습니다. Nutstore에서는 제자리에 바로 써서 Nutstore 자체의 파일 버전 기록이 남습니다. 할 수 없는 것: 종단 간 암호화와 클라우드 기록(서비스 자체의 파일 버전 기록을 쓰세요). 동기화할 때마다 폴더 목록을 읽으며 폴더마다 요청이 하나 듭니다. 바뀐 것이 없으면 그것만 보내고 잠금도 걸지 않습니다. 동기화가 어떤 파일을 쓰는 몇 초 사이에 다른 앱에서 같은 파일을 고치면 덮어쓰일 수 있습니다. Nutstore의 파일 버전 기록에는 남습니다. 클라우드 동기화는 그곳에 작은 숨김 폴더 `.textus-sync/`를 둡니다. 잠금과, 각 파일의 ETag가 어떤 내용을 가리켰는지에 대한 기록이 들어 있어, 새로 합류하는 기기가 이미 가진 파일을 내려받지 않아도 됩니다.
+- **Textus 형식**(S3의 기본값이며, 0.12 이전에 만든 연결은 모두 그대로 유지): 파일을 내용으로 이름 붙인 조각으로 저장하고, 이전 버전을 클라우드 기록에 남기며, 종단 간 암호화를 선택할 수 있습니다. Textus만 읽을 수 있습니다.
+
+클라우드 폴더는 변환되지 않습니다. 형식을 바꾸려면 비어 있는 새 원격 폴더를 고르세요. 한 형식의 폴더는 다른 형식에서 거부됩니다.
+
+## Nutstore
+
+Nutstore는 계정마다 요청 수를 셉니다(무료 계정은 30분에 600번, 유료는 1,500번). 그 수에 한참 못 미쳐도 요청이 몰리면 한동안 HTTP 503으로 답합니다. 클라우드 동기화는 Nutstore에 요청을 한 번에 하나씩, 200ms 간격으로 보냅니다. Nutstore의 Obsidian 플러그인과 같은 방식입니다. 그래도 503이 오면 동기화는 1분 기다렸다가(상태에 표시됩니다) 다시 시도하고, 그래도 안 되면 멈춥니다. 자동 동기화는 5분 뒤에, **지금 동기화**는 바로 다시 시도합니다.
+
+**복구 › 요청 로그**는 이 기기가 보내는 각 요청의 종류, 경로 형태(`<folder>/<name>/<name>.md`), 응답, 걸린 시간을 기록합니다. 계정, 키, 파일 이름, 내용은 담지 않습니다. 켜고 동기화한 뒤 **요청 로그 복사**를 눌러 버그 신고에 붙여 넣으세요.
+
 ## 클라우드 기록
 
 동기화로 파일이 바뀌거나 삭제될 때마다 이전 내용이 원격 폴더에 남습니다.
@@ -70,7 +85,7 @@ iPhone, iPad, Android 휴대폰(Textus 1.4.7 이상)에서는 폴더를 열 때,
 
 S3는 **추가 옵션**에서 사용자 지정 서버 주소(비워 두면 AWS), 리전, 버킷, 경로 형식
 또는 가상 호스트 주소, 선택 사항인 세션 토큰을 받습니다.
-원격 폴더에는 파일을 그대로 복사한 것이 아니라 플러그인의 저장 형식으로 담깁니다.
+Textus 형식의 원격 폴더에는 파일을 그대로 복사한 것이 아니라 플러그인의 저장 형식으로 담깁니다('일반 파일 또는 Textus 형식' 참고).
 작업 공간마다 다른 원격 폴더를 쓰세요.
 
 자격 증명은 동기화 상태와 따로 `ctx.secrets`를 통해 저장됩니다.
@@ -163,8 +178,8 @@ SHA-256 해시와 마지막으로 성공한 동기화를 보고 어느 쪽이 �
 | 동기화                            | S3  | WebDAV / Nutstore |
 | --------------------------------- | --- | ----------------- |
 | 바뀐 것 없음                      | 3   | 3                 |
-| 편집한 문서 하나(2 MiB 블록 하나) | 18  | 20                |
-| 삭제한 파일 하나                  | 20  | 22                |
+| 편집한 문서 하나(2 MiB 블록 하나) | 18  | 19                |
+| 삭제한 파일 하나                  | 20  | 21                |
 
 양쪽 모두 바뀐 것이 없으면 동기화는 폴더의 현재 리비전만 읽고 잠금을 걸지
 않습니다. 바뀐 블록이 하나 늘 때마다 요청이 1개 늘어납니다. 블록은 있는지
@@ -317,6 +332,7 @@ Go 소스나 PostgreSQL 백업 형식은 복사하지 않았습니다.
 
 ## 변경 내역
 
+- **0.12.0** - Nutstore works again: its HTTP 503 was its answer to a burst of requests, not a refused request, so Cloud Sync now sends Nutstore one request at a time, 200 ms apart, as Nutstore's own plugin does, waits a minute after a 503, and says so instead of "HTTP 503". **Plain files**, the new default for WebDAV and Nutstore connections, keeps the cloud folder as your files and folders, readable in Nutstore's web app and any other app; edits made there sync back, and a sync with nothing changed costs one listing. It has no end-to-end encryption or Cloud History. Existing connections keep their format; nothing is converted. **Recovery › Request log** records the requests a device sends (no names, keys or content) to copy into a bug report. A lock taken on WebDAV costs one request less.
 - **0.11.0** - A WebDAV or S3-compatible server can have a plain `http://` address, such as a NAS at home: a line under the address warns that the password and files then travel unencrypted. An `http://` address is never changed to `https://`, and a redirect from `https://` to `http://` is refused. `http://` addresses need Textus 1.4.9 or newer; an older Textus refuses them with a message, and `https://` addresses work as before.
 - **0.10.0** - On iPhone, iPad and Android phones (Textus 1.4.7 or later): it syncs when the folder opens, when you come back to Textus and after you save, never in the background. **Copy Setup Code** carries a connection to another device without its account, keys or password. Disconnecting forgets the folder's sync record too, so connecting again starts with a first sync, which deletes nothing.
 - **0.8.1** - A file over 128 MiB no longer stops the whole sync: it stays where it is on every device and is listed under the status. A conflict copy opens from the page with a click. Ready for phones, not offered there yet: a sync when a folder opens and when you come back to Textus, none in the background; settings that survive an iPhone update; a smaller largest file and fewer transfers at once; deleted files kept in "Sync trash/" where there is no system Trash.

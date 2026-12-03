@@ -1,6 +1,7 @@
 import { deviceOf, type Device } from "./device";
 import {
   KEEP_DAYS,
+  LAYOUTS,
   MAX_FILE_MIB,
   PARALLEL,
   SyncError,
@@ -10,6 +11,7 @@ import {
 
 export const defaults: Config = {
   provider: "s3",
+  layout: "chunks",
   endpoint: "",
   region: "us-east-1",
   bucket: "",
@@ -26,10 +28,29 @@ export const defaults: Config = {
   parallel: 8,
   maxFileMiB: 128,
 };
+/** How requests go to a service (transport.ts): at most `concurrent` at
+ *  once, starts `gap` ms apart; a busy answer (503, 429) waited out
+ *  `busyWait` ms (doubling from it, unless the service names a wait) and
+ *  sent `busyTries` times in all before the sync stops for now. */
+export interface Pace {
+  concurrent: number;
+  gap: number;
+  busyWait: number;
+  busyTries: number;
+}
+
 // saveGap: a new connection's wait, in minutes, between a save and its
 // sync; Nutstore caps requests per account, so it starts at 3, and with
 // few transfers at once (parallel). plainHttp: a server the user runs (a
 // NAS, MinIO at home) is often plain HTTP; a hosted service never is.
+// layout: what a new connection starts with - a WebDAV folder is one
+// people open in the service's web app, so as plain files. safeWrite: a
+// plain folder's file written beside it, then moved over it, so it is
+// never seen half written; Nutstore keeps its own versions of a file a
+// PUT replaces, and its own app writes so.
+// pace: Nutstore answers a burst with 503 ("BlockedTemporarily") long
+// before its per-half-hour count; its own Obsidian plugin sends one
+// request at a time, 200 ms apart, and waits 60 s after a 503.
 export const providers = {
   s3: {
     transport: "s3",
@@ -37,6 +58,9 @@ export const providers = {
     saveGap: 0,
     parallel: 8,
     plainHttp: true,
+    layout: "chunks",
+    safeWrite: false,
+    pace: { concurrent: 32, gap: 0, busyWait: 500, busyTries: 4 },
   },
   webdav: {
     transport: "dav",
@@ -44,6 +68,9 @@ export const providers = {
     saveGap: 0,
     parallel: 4,
     plainHttp: true,
+    layout: "plain",
+    safeWrite: true,
+    pace: { concurrent: 8, gap: 0, busyWait: 500, busyTries: 4 },
   },
   nutstore: {
     transport: "dav",
@@ -51,8 +78,23 @@ export const providers = {
     saveGap: 3,
     parallel: 2,
     plainHttp: false,
+    layout: "plain",
+    safeWrite: false,
+    pace: { concurrent: 1, gap: 200, busyWait: 60_000, busyTries: 3 },
   },
-} as const;
+} as const satisfies Record<
+  Config["provider"],
+  {
+    transport: "s3" | "dav";
+    endpoint: string;
+    saveGap: number;
+    parallel: number;
+    plainHttp: boolean;
+    layout: Config["layout"];
+    safeWrite: boolean;
+    pace: Pace;
+  }
+>;
 
 /** Whether an address as typed goes in the clear: the form warns. */
 export const unencrypted = (endpoint: string) =>
@@ -155,7 +197,11 @@ export function normalizeConfig(
   c.exclude = String(c.exclude ?? "").slice(0, 20_000);
   c.gitignore = c.gitignore === true;
   c.obsidian = c.obsidian === true;
-  c.encrypt = c.encrypt === true;
+  c.layout = (LAYOUTS as readonly string[]).includes(c.layout)
+    ? c.layout
+    : "chunks";
+  // A plain folder is the files as they are: nothing to encrypt them with.
+  c.encrypt = c.encrypt === true && c.layout === "chunks";
   c.keepDays = Number(c.keepDays) as KeepDays;
   if (!KEEP_DAYS.includes(c.keepDays)) c.keepDays = defaults.keepDays;
   c.keepPending = c.keepPending === true;
@@ -188,6 +234,10 @@ export function withConnection(
   return { ...options, ...connection };
 }
 
+/** What names a connection's keys and sync record. A plain folder's is
+ *  its own: the same remote folder in the other layout is another one
+ *  (and refused). Textus's format adds nothing, so a connection saved
+ *  before 0.12 keeps its keys and record. */
 export function identity(c: Config): string {
   return JSON.stringify([
     providers[c.provider].transport,
@@ -196,6 +246,7 @@ export function identity(c: Config): string {
     c.region,
     c.pathStyle,
     c.prefix,
+    ...(c.layout === "plain" ? ["plain"] : []),
   ]);
 }
 

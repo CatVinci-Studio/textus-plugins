@@ -1,8 +1,13 @@
 import { openEncryptedStore } from "./encrypted-store";
 import { openPlainStore } from "./plain-store";
+import { PlainStore } from "./plain-remote";
 import { RemoteStore, testConnection } from "./transport";
+import { ENCRYPTED_HEAD } from "./encrypted-store";
 import {
+  HEAD,
   LOCK,
+  PLAIN_DIR,
+  PLAIN_STATE,
   SyncError,
   checkAbort,
   type Config,
@@ -24,6 +29,16 @@ export async function testDraft(
   signal?: AbortSignal,
 ) {
   const store = new RemoteStore(config, credentials, fetch);
+  if (config.layout === "plain") {
+    // A folder in Textus's format is named now, before a sync refuses it.
+    if (
+      !(await store.has(PLAIN_STATE)) &&
+      ((await store.has(HEAD)) || (await store.has(ENCRYPTED_HEAD)))
+    )
+      throw new SyncError("remoteHoldsChunks");
+    await testConnection(new PlainStore(store), `${PLAIN_DIR}/probes`);
+    return;
+  }
   await testConnection(
     config.encrypt
       ? await openEncryptedStore(store, credentials.syncPassword ?? "", {
@@ -41,13 +56,16 @@ export async function recoverLock(
     language,
     confirm,
     signal,
+    key = LOCK,
   }: {
     language: string;
     confirm: (at: string) => Promise<boolean>;
     signal?: AbortSignal;
+    /** The lock's key: a plain folder's is its own. */
+    key?: string;
   },
 ): Promise<string | null> {
-  const raw = await store.get(LOCK);
+  const raw = await store.get(key);
   if (!raw) return "noLock";
   let at = "—";
   try {
@@ -62,12 +80,12 @@ export async function recoverLock(
   }
   if (!(await confirm(at))) return null;
   checkAbort(signal);
-  const current = await store.get(LOCK);
+  const current = await store.get(key);
   if (
     !current ||
     new TextDecoder().decode(raw) !== new TextDecoder().decode(current)
   )
     throw new SyncError("lockLost");
-  await store.remove(LOCK);
+  await store.remove(key);
   return "unlocked";
 }

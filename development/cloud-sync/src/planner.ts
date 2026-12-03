@@ -28,34 +28,40 @@ export function plan(
     ]),
   ]
     .sort()
-    .map((path) => {
-      const l = local[path]?.hash,
-        r = remote[path]?.hash,
-        b = base[path];
-      const kind =
-        l === r
-          ? l
-            ? "equal"
-            : "forget"
-          : !l
-            ? r === b
-              ? "deleteRemote"
-              : "download"
-            : !r
-              ? l === b
-                ? "deleteLocal"
-                : "upload"
-              : l === b
-                ? "download"
-                : r === b
-                  ? "upload"
-                  : // Obsidian's settings have no copy to keep: the synced
-                    // one wins.
-                    isObsidianSetting(path)
-                    ? "download"
-                    : "conflict";
-      return { path, kind };
-    });
+    .map((path) => ({
+      path,
+      kind: decide(path, local[path]?.hash, remote[path]?.hash, base[path]),
+    }));
+}
+/** One path's action, by its hash here (`l`), in the cloud (`r`) and at
+ *  the last sync (`b`). */
+export function decide(
+  path: string,
+  l: string | undefined,
+  r: string | undefined,
+  b: string | undefined,
+): Action["kind"] {
+  return l === r
+    ? l
+      ? "equal"
+      : "forget"
+    : !l
+      ? r === b
+        ? "deleteRemote"
+        : "download"
+      : !r
+        ? l === b
+          ? "deleteLocal"
+          : "upload"
+        : l === b
+          ? "download"
+          : r === b
+            ? "upload"
+            : // Obsidian's settings have no copy to keep: the synced
+              // one wins.
+              isObsidianSetting(path)
+              ? "download"
+              : "conflict";
 }
 /** Pairs a remote rename: a file to delete locally whose content arrives
  *  under a new name. */

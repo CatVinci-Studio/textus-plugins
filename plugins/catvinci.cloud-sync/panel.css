@@ -74,9 +74,15 @@ form + form {
 /* A button on its own, at the start: under a title, not in a row. */
 .page-actions {
   display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
   margin-bottom: var(--space-4);
 }
+.recovery + .tx-group {
+  margin-bottom: var(--space-3);
+}
 #provider-pick,
+#layout-pick,
 #keepDays-pick,
 #parallel-pick,
 #maxFileMiB-pick {

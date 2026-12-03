@@ -27,105 +27,6 @@ __export(host_exports, {
 });
 module.exports = __toCommonJS(host_exports);
 
-// development/cloud-sync/src/model.ts
-var ID = "catvinci.cloud-sync";
-var FORMAT = "textus-cloud-sync/1";
-var CHUNK_SIZE = 2 * 1024 * 1024;
-var MAX_FILE_SIZE = 128 * 1024 * 1024;
-var TRANSFER_BYTES = 32 * 1024 * 1024;
-var MAX_MANIFEST_SIZE = 8 * 1024 * 1024;
-var MAX_FILES = 2e4;
-var HEAD = "v1/head.json";
-var LOCK = "v1/lock.json";
-var HISTORY = "v1/history.json";
-var MAX_HISTORY_SIZE = 8 * 1024 * 1024;
-var TRASH_DAYS = 30;
-var MAX_TRASH = 2e3;
-var KEEP_DAYS = [30, 90, 365, 0];
-var SyncError = class extends Error {
-  constructor(code, args = []) {
-    super(code);
-    this.code = code;
-    this.args = args;
-    this.name = "SyncError";
-  }
-};
-var encode = (value) => new TextEncoder().encode(JSON.stringify(value));
-var snapshotKey = (revision) => `v1/snapshots/${revision}.json`;
-var blockKey = (hash3) => `v1/blocks/${hash3.slice(0, 2)}/${hash3}`;
-function checkAbort(signal) {
-  if (signal?.aborted) throw new SyncError("cancelled");
-}
-var PARALLEL = [1, 2, 4, 8, 16, 32];
-var MAX_FILE_MIB = [8, 16, 32, 64, 128];
-
-// development/cloud-sync/src/pending.ts
-var KEPT = 2e4;
-var SAVE_EVERY = 100;
-var markerKey = (id) => `v1/pending/${id}.json`;
-function parsePending(value) {
-  const p = value;
-  if (!p || typeof p.revision !== "string" || !Array.isArray(p.hashes))
-    return null;
-  return {
-    revision: p.revision,
-    marker: typeof p.marker === "string" ? p.marker : void 0,
-    hashes: p.hashes.filter((h) => typeof h === "string")
-  };
-}
-async function resume(store, revision, saved) {
-  const last = parsePending(await saved?.load());
-  if (last && last.revision === revision && (revision || last.marker && await store.has(markerKey(last.marker))))
-    return last;
-  return { revision, hashes: [] };
-}
-var PendingBlocks = class {
-  constructor(store, pending, saved) {
-    this.store = store;
-    this.pending = pending;
-    this.saved = saved;
-    __publicField(this, "since", 0);
-    __publicField(this, "saving", Promise.resolve());
-  }
-  get hashes() {
-    return this.pending.hashes;
-  }
-  /** Before a first upload stores anything: its marker on the remote. */
-  async begin() {
-    if (this.pending.revision || this.pending.marker) return;
-    const marker = crypto.randomUUID();
-    await this.store.put(markerKey(marker), encode({}));
-    this.pending.marker = marker;
-  }
-  stored(hash3) {
-    this.pending.hashes.push(hash3);
-    if (++this.since >= SAVE_EVERY) void this.save();
-  }
-  /** Kept for the next run: this one stopped before publishing. */
-  save() {
-    if (!this.saved) return Promise.resolve();
-    this.since = 0;
-    const { revision, marker, hashes } = this.pending;
-    const kept = { revision, marker, hashes: hashes.slice(-KEPT) };
-    this.saving = this.saving.then(() => this.saved.save(kept)).catch(() => {
-    });
-    return this.saving;
-  }
-  /** Published: every block is named by the manifest now. */
-  async done() {
-    await this.saving;
-    await this.saved?.save(null).catch(() => {
-    });
-    const { marker } = this.pending;
-    if (marker) await this.store.remove(markerKey(marker)).catch(() => {
-    });
-  }
-};
-var pendingIn = (storage, key) => ({
-  load: () => storage.get(`pending:${key}`),
-  save: (pending) => storage.set(`pending:${key}`, pending)
-});
-
 // development/cloud-sync/src/device.ts
 var DESKTOP = { phone: false, parallel: 32, maxFileMiB: 128 };
 var DEVICES = {
@@ -169,9 +70,47 @@ function blockedHere(device, root, apiVersion) {
   return null;
 }
 
+// development/cloud-sync/src/model.ts
+var ID = "catvinci.cloud-sync";
+var FORMAT = "textus-cloud-sync/1";
+var CHUNK_SIZE = 2 * 1024 * 1024;
+var MAX_FILE_SIZE = 128 * 1024 * 1024;
+var TRANSFER_BYTES = 32 * 1024 * 1024;
+var MAX_MANIFEST_SIZE = 8 * 1024 * 1024;
+var MAX_FILES = 2e4;
+var HEAD = "v1/head.json";
+var LOCK = "v1/lock.json";
+var HISTORY = "v1/history.json";
+var MAX_HISTORY_SIZE = 8 * 1024 * 1024;
+var TRASH_DAYS = 30;
+var MAX_TRASH = 2e3;
+var PLAIN_DIR = ".textus-sync";
+var PLAIN_FORMAT = "textus-cloud-sync/plain-1";
+var PLAIN_STATE = `${PLAIN_DIR}/state.json`;
+var PLAIN_LOCK = `${PLAIN_DIR}/lock.json`;
+var LAYOUTS = ["chunks", "plain"];
+var KEEP_DAYS = [30, 90, 365, 0];
+var SyncError = class extends Error {
+  constructor(code, args = []) {
+    super(code);
+    this.code = code;
+    this.args = args;
+    this.name = "SyncError";
+  }
+};
+var encode = (value) => new TextEncoder().encode(JSON.stringify(value));
+var snapshotKey = (revision) => `v1/snapshots/${revision}.json`;
+var blockKey = (hash3) => `v1/blocks/${hash3.slice(0, 2)}/${hash3}`;
+function checkAbort(signal) {
+  if (signal?.aborted) throw new SyncError("cancelled");
+}
+var PARALLEL = [1, 2, 4, 8, 16, 32];
+var MAX_FILE_MIB = [8, 16, 32, 64, 128];
+
 // development/cloud-sync/src/config.ts
 var defaults = {
   provider: "s3",
+  layout: "chunks",
   endpoint: "",
   region: "us-east-1",
   bucket: "",
@@ -194,21 +133,30 @@ var providers = {
     endpoint: "",
     saveGap: 0,
     parallel: 8,
-    plainHttp: true
+    plainHttp: true,
+    layout: "chunks",
+    safeWrite: false,
+    pace: { concurrent: 32, gap: 0, busyWait: 500, busyTries: 4 }
   },
   webdav: {
     transport: "dav",
     endpoint: "",
     saveGap: 0,
     parallel: 4,
-    plainHttp: true
+    plainHttp: true,
+    layout: "plain",
+    safeWrite: true,
+    pace: { concurrent: 8, gap: 0, busyWait: 500, busyTries: 4 }
   },
   nutstore: {
     transport: "dav",
     endpoint: "https://dav.jianguoyun.com/dav",
     saveGap: 3,
     parallel: 2,
-    plainHttp: false
+    plainHttp: false,
+    layout: "plain",
+    safeWrite: false,
+    pace: { concurrent: 1, gap: 200, busyWait: 6e4, busyTries: 3 }
   }
 };
 var unencrypted = (endpoint) => /^http:\/\//i.test(endpoint.trim());
@@ -275,7 +223,8 @@ function normalizeConfig(input, device = deviceOf()) {
   c.exclude = String(c.exclude ?? "").slice(0, 2e4);
   c.gitignore = c.gitignore === true;
   c.obsidian = c.obsidian === true;
-  c.encrypt = c.encrypt === true;
+  c.layout = LAYOUTS.includes(c.layout) ? c.layout : "chunks";
+  c.encrypt = c.encrypt === true && c.layout === "chunks";
   c.keepDays = Number(c.keepDays);
   if (!KEEP_DAYS.includes(c.keepDays)) c.keepDays = defaults.keepDays;
   c.keepPending = c.keepPending === true;
@@ -308,7 +257,8 @@ function identity(c) {
     c.bucket,
     c.region,
     c.pathStyle,
-    c.prefix
+    c.prefix,
+    ...c.layout === "plain" ? ["plain"] : []
   ]);
 }
 var documents = /\.(md|markdown|mdown|mkd|txt|csv|base|canvas)$/i;
@@ -356,6 +306,18 @@ async function receive(host, message) {
       const path = state.result?.conflicts.find((p) => p === m.path);
       if (path && state.root)
         await api.layout.open(`${state.root.replace(/[/\\]$/, "")}/${path}`);
+      return;
+    }
+    if (m.type === "requestLog") {
+      await host.setRequestLog(m.on === true);
+      return;
+    }
+    if (m.type === "copyRequestLog") {
+      for (const view of host.views)
+        host.send(view, {
+          type: "requestLogText",
+          text: host.requestLogText()
+        });
       return;
     }
     if (m.type === "cancel") {
@@ -491,194 +453,6 @@ var StatusBar = class {
   }
 };
 
-// development/cloud-sync/src/content.ts
-async function hash(bytes) {
-  const sum = await crypto.subtle.digest("SHA-256", bytes.slice().buffer);
-  return Array.from(
-    new Uint8Array(sum),
-    (b) => b.toString(16).padStart(2, "0")
-  ).join("");
-}
-async function describe(bytes) {
-  if (bytes.length > MAX_FILE_SIZE) throw new SyncError("tooLarge");
-  const blocks = [];
-  for (let i = 0; i < bytes.length; i += CHUNK_SIZE) {
-    const chunk = bytes.subarray(i, i + CHUNK_SIZE);
-    blocks.push({ hash: await hash(chunk), size: chunk.length });
-  }
-  return { hash: await hash(bytes), size: bytes.length, blocks };
-}
-function checkEntry(e) {
-  if (!e || !/^[a-f0-9]{64}$/.test(e.hash) || !Number.isSafeInteger(e.size) || e.size < 0 || e.size > MAX_FILE_SIZE || !Array.isArray(e.blocks) || e.blocks.length > Math.ceil(MAX_FILE_SIZE / CHUNK_SIZE))
-    throw new Error();
-  let total = 0;
-  for (const b of e.blocks) {
-    if (!b || !/^[a-f0-9]{64}$/.test(b.hash) || !Number.isSafeInteger(b.size) || b.size <= 0 || b.size > CHUNK_SIZE)
-      throw new Error();
-    total += b.size;
-  }
-  if (total !== e.size) throw new Error();
-}
-function parseManifest(raw) {
-  try {
-    if (raw.length > MAX_MANIFEST_SIZE) throw new Error();
-    const value = JSON.parse(
-      new TextDecoder("utf-8", { fatal: true }).decode(raw)
-    );
-    if (value.format !== FORMAT || typeof value.revision !== "string" || typeof value.updatedAt !== "string" || !value.files || Array.isArray(value.files) || value.trash !== void 0 && !Array.isArray(value.trash))
-      throw new Error();
-    const keys = Object.keys(value.files);
-    if (keys.length > MAX_FILES) throw new Error();
-    const folded = /* @__PURE__ */ new Set();
-    for (const path of keys) {
-      const canonical = path.normalize("NFC").toLowerCase();
-      if (!inScope(path) || folded.has(canonical)) throw new Error();
-      folded.add(canonical);
-      checkEntry(value.files[path]);
-    }
-    for (const t of value.trash ?? []) {
-      if (!t || typeof t.path !== "string" || !inScope(t.path) || !Number.isFinite(Date.parse(t.deletedAt)))
-        throw new Error();
-      checkEntry(t.entry);
-    }
-    return value;
-  } catch {
-    throw new SyncError("invalidManifest");
-  }
-}
-function parseBase(raw) {
-  if (raw == null) return { format: FORMAT, files: /* @__PURE__ */ Object.create(null) };
-  const b = raw;
-  if (b.format !== FORMAT || !b.files || Array.isArray(b.files) || b.revision !== void 0 && typeof b.revision !== "string" || [b.files, b.parked ?? {}].some(
-    (map) => Array.isArray(map) || Object.entries(map).some(
-      ([p, h]) => !inScope(p) || !/^[a-f0-9]{64}$/.test(h)
-    )
-  ))
-    throw new SyncError("invalidBase");
-  return b;
-}
-
-// development/cloud-sync/src/planner.ts
-function plan(local, remote, base) {
-  return [
-    .../* @__PURE__ */ new Set([
-      ...Object.keys(local),
-      ...Object.keys(remote),
-      ...Object.keys(base)
-    ])
-  ].sort().map((path) => {
-    const l = local[path]?.hash, r = remote[path]?.hash, b = base[path];
-    const kind = l === r ? l ? "equal" : "forget" : !l ? r === b ? "deleteRemote" : "download" : !r ? l === b ? "deleteLocal" : "upload" : l === b ? "download" : r === b ? "upload" : (
-      // Obsidian's settings have no copy to keep: the synced
-      // one wins.
-      isObsidianSetting(path) ? "download" : "conflict"
-    );
-    return { path, kind };
-  });
-}
-function moves(actions, local, remote, base) {
-  const gone = /* @__PURE__ */ new Map();
-  for (const a of actions)
-    if (a.kind === "deleteLocal" && !gone.has(local[a.path].hash))
-      gone.set(local[a.path].hash, a.path);
-  const pairs = /* @__PURE__ */ new Map();
-  for (const a of actions) {
-    const from = gone.get(remote[a.path]?.hash);
-    if (a.kind === "download" && from && !local[a.path] && !base[a.path]) {
-      pairs.set(a.path, from);
-      gone.delete(remote[a.path].hash);
-    }
-  }
-  return pairs;
-}
-function conflictPath(path, hash3) {
-  const safe = path.replace(/^\.textus\//, "Textus project/");
-  const dot = safe.lastIndexOf(".");
-  const end = dot > safe.lastIndexOf("/") + 1 ? dot : safe.length;
-  return `Sync conflicts/${safe.slice(0, end)} (${hash3.slice(0, 8)})${safe.slice(end)}`;
-}
-function beside(path, tag) {
-  const dot = path.lastIndexOf(".");
-  const cut = dot > path.lastIndexOf("/") + 1 ? dot : path.length;
-  return `${path.slice(0, cut)} (${tag.slice(0, 8)})${path.slice(cut)}`;
-}
-
-// development/cloud-sync/src/lock.ts
-var lockNoteIn = (storage, key) => ({
-  load: () => storage.get(`lock:${key}`),
-  save: (note) => storage.set(`lock:${key}`, note)
-});
-var RENEW_MS = 1e4;
-var STALE_MS = 3 * RENEW_MS;
-function parseNote(value) {
-  const n = value;
-  return n && typeof n.id === "string" && typeof n.startedAt === "string" && typeof n.seen === "number" ? { id: n.id, startedAt: n.startedAt, seen: n.seen } : null;
-}
-var same = (a, b) => !!a && new TextDecoder().decode(a) === new TextDecoder().decode(b);
-var pause = (ms) => new Promise((done) => setTimeout(done, ms));
-var RemoteLock = class {
-  constructor(store, note, signal) {
-    this.store = store;
-    this.note = note;
-    this.signal = signal;
-    __publicField(this, "owner", {
-      id: crypto.randomUUID(),
-      startedAt: (/* @__PURE__ */ new Date()).toISOString()
-    });
-    __publicField(this, "renew");
-    __publicField(this, "bytes", () => encode(this.owner));
-  }
-  noted() {
-    return this.note?.save({ ...this.owner, seen: Date.now() });
-  }
-  async take() {
-    if (!await this.store.create(LOCK, this.bytes())) {
-      if (!await this.reclaim()) throw new SyncError("locked");
-      if (!await this.store.create(LOCK, this.bytes()))
-        throw new SyncError("locked");
-    }
-    await this.noted()?.catch(() => {
-    });
-    this.renew = setInterval(
-      () => void this.noted()?.catch(() => {
-      }),
-      RENEW_MS
-    );
-  }
-  /** The lock this device noted removed, once the note shows its run
-   *  stopped: waited for while it was renewed lately, given up on as soon
-   *  as it is renewed again (that run lives, in another window). */
-  async reclaim() {
-    const noted = parseNote(await this.note?.load());
-    if (!noted || !same(
-      await this.store.get(LOCK),
-      encode({ id: noted.id, startedAt: noted.startedAt })
-    ))
-      return false;
-    while (Date.now() - noted.seen <= STALE_MS) {
-      await pause(Math.min(RENEW_MS, noted.seen + STALE_MS + 1 - Date.now()));
-      checkAbort(this.signal);
-      const now = parseNote(await this.note?.load());
-      if (now?.id !== noted.id || now.seen !== noted.seen) return false;
-    }
-    await this.store.remove(LOCK);
-    return true;
-  }
-  /** Throws unless the remote lock is still this run's. */
-  async check() {
-    if (!same(await this.store.get(LOCK), this.bytes()))
-      throw new SyncError("lockLost");
-  }
-  /** Removed only while it is still this run's; the note stays when that
-   *  fails, so the next run takes it back. */
-  async release() {
-    clearInterval(this.renew);
-    await this.check();
-    await this.store.remove(LOCK);
-    await this.note?.save(null);
-  }
-};
-
 // development/cloud-sync/src/guard.ts
 var FEW = 10;
 var SHARE = 0.3;
@@ -712,603 +486,6 @@ var DeletionQuestion = class {
     }
   }
 };
-
-// development/cloud-sync/src/pool.ts
-var Pool = class {
-  constructor(limit, budget) {
-    this.limit = limit;
-    this.budget = budget;
-    __publicField(this, "running", /* @__PURE__ */ new Set());
-    __publicField(this, "failure", null);
-    __publicField(this, "count", 0);
-    __publicField(this, "bytes", 0);
-    __publicField(this, "waiting", []);
-  }
-  check() {
-    if (this.failure) throw this.failure.error;
-  }
-  /** A slot for `size` bytes, if one is free now. */
-  tryTake(size) {
-    const fits = this.count === 0 || this.count < this.limit && this.bytes + size <= this.budget;
-    if (fits) {
-      this.count++;
-      this.bytes += size;
-    }
-    return fits;
-  }
-  /** A slot for `size` bytes, once one is free. */
-  async take(size) {
-    this.check();
-    while (!this.tryTake(size)) {
-      await new Promise((wake) => this.waiting.push(wake));
-      this.check();
-    }
-  }
-  give(size) {
-    this.count--;
-    this.bytes -= size;
-    const waiting = this.waiting;
-    this.waiting = [];
-    for (const wake of waiting) wake();
-  }
-  /** `task` run in a slot taken for `size` bytes, given back when it ends. */
-  run(size, task) {
-    const run = task().catch((error) => {
-      this.failure ?? (this.failure = { error });
-    }).finally(() => {
-      this.running.delete(run);
-      this.give(size);
-    });
-    this.running.add(run);
-  }
-  /** Every task done, or the first failure. */
-  async drain() {
-    await this.settle();
-    this.check();
-  }
-  /** Every started task settled, failed or not: before the lock goes. */
-  async settle() {
-    while (this.running.size) await Promise.race(this.running);
-  }
-};
-
-// development/cloud-sync/src/history.ts
-var HOUR = 36e5;
-var DAY = 24 * HOUR;
-var MAX_VERSIONS = 200;
-var time = (iso) => iso ? Date.parse(iso) : NaN;
-var retiredAt = (v) => time(v.until ?? v.at);
-var emptyHistory = () => ({
-  format: FORMAT,
-  current: /* @__PURE__ */ Object.create(null),
-  versions: /* @__PURE__ */ Object.create(null)
-});
-var checkOrigin = (o) => {
-  if (!o || !Number.isFinite(Date.parse(o.at)) || o.device !== void 0 && (typeof o.device !== "string" || o.device.length > 64))
-    throw new Error();
-};
-function parseHistory(raw) {
-  try {
-    if (raw.length > MAX_HISTORY_SIZE) throw new Error();
-    const h = JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(raw));
-    if (h.format !== FORMAT || !h.current || Array.isArray(h.current) || !h.versions || Array.isArray(h.versions) || h.previous !== void 0 && typeof h.previous !== "string" || h.head !== void 0 && typeof h.head !== "string" || h.keep !== void 0 && (!KEEP_DAYS.includes(h.keep.days) || !Number.isFinite(time(h.keep.at))))
-      throw new Error();
-    for (const [path, o] of Object.entries(h.current)) {
-      if (!inScope(path)) throw new Error();
-      checkOrigin(o);
-    }
-    for (const [path, list] of Object.entries(h.versions)) {
-      if (!inScope(path) || !Array.isArray(list)) throw new Error();
-      for (const v of list) {
-        checkEntry(v);
-        checkOrigin(v);
-        if (v.until !== void 0 && !Number.isFinite(time(v.until)))
-          throw new Error();
-      }
-    }
-    return h;
-  } catch {
-    throw new SyncError("invalidHistory");
-  }
-}
-function retire(history, remote, next, origin) {
-  const current = /* @__PURE__ */ Object.create(null);
-  const versions = /* @__PURE__ */ Object.create(null);
-  for (const [path, list] of Object.entries(history.versions))
-    versions[path] = [...list];
-  const was = (path) => history.current[path] ?? { at: remote.updatedAt || origin.at };
-  for (const [path, entry] of Object.entries(next.files))
-    current[path] = remote.files[path]?.hash === entry.hash ? was(path) : origin;
-  for (const [path, entry] of Object.entries(remote.files)) {
-    if (next.files[path]?.hash === entry.hash) continue;
-    versions[path] = [
-      { ...entry, ...was(path), until: origin.at },
-      ...versions[path] ?? []
-    ];
-  }
-  return { ...history, current, versions };
-}
-function thin(versions, now, keepDays, cap = MAX_VERSIONS) {
-  const dropped = [];
-  for (const [path, list] of Object.entries(versions)) {
-    const seen = /* @__PURE__ */ new Set();
-    const kept = [];
-    for (const v of [...list].sort((a, b) => retiredAt(b) - retiredAt(a))) {
-      const at = retiredAt(v);
-      const age = now - at;
-      const bucket = age < DAY ? `h${Math.floor(at / HOUR)}` : `d${Math.floor(at / DAY)}`;
-      const expired = keepDays !== 0 && age > keepDays * DAY;
-      if (expired || seen.has(bucket) || kept.length >= cap) dropped.push(v);
-      else {
-        seen.add(bucket);
-        kept.push(v);
-      }
-    }
-    if (kept.length) versions[path] = kept;
-    else delete versions[path];
-  }
-  return dropped;
-}
-function fit(history, limit = MAX_HISTORY_SIZE) {
-  let size = encode(history).length;
-  if (size <= limit) return [];
-  const all = Object.entries(history.versions).flatMap(([path, list]) => list.map((v) => ({ path, v }))).sort((a, b) => retiredAt(a.v) - retiredAt(b.v));
-  const dropped = [];
-  for (const { path, v } of all) {
-    if (size <= limit) break;
-    size -= encode(v).length + 1;
-    const list = history.versions[path].filter((x) => x !== v);
-    if (list.length) history.versions[path] = list;
-    else {
-      delete history.versions[path];
-      size -= encode(path).length + 3;
-    }
-    dropped.push(v);
-  }
-  if (encode(history).length > limit) throw new SyncError("tooManyFiles");
-  return dropped;
-}
-var blocksOf = (entries, into) => {
-  for (const e of entries) for (const b of e.blocks) into.add(b.hash);
-  return into;
-};
-function unusedBlocks(candidates, next, previous, history) {
-  const used = blocksOf(Object.values(next.files), /* @__PURE__ */ new Set());
-  blocksOf(Object.values(previous.files), used);
-  for (const list of Object.values(history.versions)) blocksOf(list, used);
-  blocksOf(
-    (next.trash ?? []).map((t) => t.entry),
-    used
-  );
-  return [...blocksOf(candidates, /* @__PURE__ */ new Set())].filter((h) => !used.has(h));
-}
-
-// development/cloud-sync/src/publish.ts
-async function publish(p) {
-  const { store, remote, next } = p;
-  const changed = !p.raw || JSON.stringify([next.files, next.trash]) !== JSON.stringify([remote.files, remote.trash ?? []]);
-  if (!changed && !p.cleanupDue && !p.keep.chosen) return false;
-  const stored = await store.get(HISTORY);
-  const before = stored ? parseHistory(stored) : emptyHistory();
-  const skipped = before.head && remote.revision && before.head !== remote.revision && before.previous !== remote.revision ? await store.get(snapshotKey(before.head)) : null;
-  let history = skipped ? retire(before, parseManifest(skipped), remote, { at: remote.updatedAt }) : structuredClone(before);
-  if (changed) history = retire(history, remote, next, p.origin);
-  history.keep = p.keep.chosen || !before.keep ? { days: p.keep.days, at: p.origin.at } : before.keep;
-  const dropped = thin(
-    history.versions,
-    Date.parse(p.origin.at),
-    history.keep.days
-  );
-  dropped.push(...fit(history));
-  const keepMoved = JSON.stringify(history.keep) !== JSON.stringify(before.keep);
-  if (!changed && !skipped && !keepMoved && !dropped.length) {
-    await p.onKeep?.(history.keep);
-    return false;
-  }
-  next.revision = crypto.randomUUID();
-  next.updatedAt = p.origin.at;
-  history.previous = remote.revision || void 0;
-  history.head = next.revision;
-  const document = encode(next);
-  if (document.length > MAX_MANIFEST_SIZE) throw new SyncError("tooManyFiles");
-  parseManifest(document);
-  await store.put(snapshotKey(next.revision), document);
-  await p.ownLock();
-  await store.put(HISTORY, encode(history));
-  await p.ownLock();
-  await store.put(HEAD, document);
-  await p.onKeep?.(history.keep);
-  const committed = await store.get(HEAD);
-  if (!committed || await hash(committed) !== await hash(document))
-    throw new SyncError("integrityError");
-  await clean(p, before.previous, dropped, history);
-  return true;
-}
-async function clean(p, stale, dropped, history) {
-  try {
-    const candidates = [...dropped];
-    const old = stale && stale !== p.remote.revision ? await p.store.get(snapshotKey(stale)) : null;
-    if (old) candidates.push(...Object.values(parseManifest(old).files));
-    const unused = unusedBlocks(candidates, p.next, p.remote, history);
-    if (!old && !unused.length) return;
-    await p.ownLock();
-    if (old) await p.store.remove(snapshotKey(stale));
-    for (let i = 0; i < unused.length; i++) {
-      if (i && i % 50 === 0) await p.ownLock();
-      await p.store.remove(blockKey(unused[i]));
-    }
-  } catch {
-  }
-}
-
-// development/cloud-sync/src/unchanged.ts
-async function unchanged(options, files) {
-  const { local, store, base } = options;
-  if (!base.revision || options.cleanupDue || options.keep.chosen) return null;
-  const parked = base.parked ?? {};
-  const ours = Object.entries(files).filter(
-    ([path, e]) => local.wants(path) && parked[path] !== e.hash
-  );
-  if (ours.length !== Object.keys(base.files).length || ours.some(([path, entry]) => base.files[path] !== entry.hash))
-    return null;
-  try {
-    const raw = await store.get(HEAD);
-    const remote = raw && parseManifest(raw);
-    if (!remote || remote.revision !== base.revision) return null;
-    local.limitRemote?.(remote.files);
-    const theirs = Object.entries(remote.files).filter(([p]) => local.wants(p));
-    if (theirs.length !== ours.length || theirs.some(([path, entry]) => base.files[path] !== entry.hash))
-      return null;
-  } catch {
-    return null;
-  }
-  return {
-    uploaded: 0,
-    downloaded: 0,
-    removed: 0,
-    moved: 0,
-    conflicts: [],
-    deferred: [],
-    notTrashed: [],
-    unchanged: ours.length
-  };
-}
-
-// development/cloud-sync/src/engine.ts
-var TRANSFERS = /* @__PURE__ */ new Set(["download", "conflict", "upload"]);
-async function download(store, entry, signal) {
-  const bytes = new Uint8Array(entry.size);
-  let offset = 0;
-  for (const block of entry.blocks) {
-    checkAbort(signal);
-    const chunk = await store.get(blockKey(block.hash));
-    if (!chunk || chunk.length !== block.size || await hash(chunk) !== block.hash)
-      throw new SyncError("integrityError");
-    bytes.set(chunk, offset);
-    offset += chunk.length;
-  }
-  if (await hash(bytes) !== entry.hash) throw new SyncError("integrityError");
-  return bytes;
-}
-async function upload(store, entry, bytes, known, signal, onStored = () => {
-}) {
-  let offset = 0;
-  for (const block of entry.blocks) {
-    checkAbort(signal);
-    let stored = known.get(block.hash);
-    if (!stored) {
-      const hashed = block.hash;
-      stored = putBlock(
-        store,
-        hashed,
-        bytes.subarray(offset, offset + block.size)
-      ).then(() => onStored(hashed));
-      known.set(block.hash, stored);
-    }
-    await stored;
-    offset += block.size;
-  }
-}
-async function putBlock(store, hashed, bytes) {
-  await store.put(blockKey(hashed), bytes);
-}
-async function synchronize(options) {
-  const { local, store, signal } = options;
-  const progress = options.progress ?? (() => {
-  });
-  checkAbort(signal);
-  await local.check();
-  progress("scanning", 0, 0);
-  const files = await local.scan();
-  checkScanned(files, options.base, local);
-  checkAbort(signal);
-  const idle = await unchanged(options, files);
-  if (idle) return idle;
-  checkAbort(signal);
-  progress("locking", 0, 0);
-  const lock = new RemoteLock(store, options.lockNote, signal);
-  await lock.take();
-  const ownLock = () => lock.check();
-  let completed = false;
-  let blocks;
-  const pool = new Pool(options.parallel ?? 4, TRANSFER_BYTES);
-  const fetching = /* @__PURE__ */ new Map();
-  try {
-    await ownLock();
-    const raw = await store.get(HEAD);
-    const remote = raw ? parseManifest(raw) : {
-      format: FORMAT,
-      revision: "",
-      updatedAt: "",
-      files: /* @__PURE__ */ Object.create(null)
-    };
-    local.limitRemote?.(remote.files);
-    for (const path in files) if (!local.wants(path)) delete files[path];
-    if (!raw && (Object.keys(options.base.files).length || Object.keys(options.base.parked ?? {}).length))
-      throw new SyncError("remoteMissing");
-    const now = new Date(store.now?.() ?? Date.now());
-    const cutoff = now.getTime() - TRASH_DAYS * 864e5;
-    const next = {
-      ...remote,
-      files: { ...remote.files },
-      trash: (remote.trash ?? []).filter(
-        (t) => Date.parse(t.deletedAt) > cutoff
-      )
-    };
-    const ours = (from) => Object.fromEntries(
-      Object.entries(from).filter(([path]) => local.wants(path))
-    );
-    const lastSynced = { ...options.base.parked, ...options.base.files };
-    const base = {
-      format: FORMAT,
-      files: Object.fromEntries(
-        Object.entries(lastSynced).filter(
-          ([path]) => local.wants(path) && (path in options.base.files || path in files)
-        )
-      )
-    };
-    const parked = Object.fromEntries(
-      Object.entries(lastSynced).filter(([path]) => !local.wants(path))
-    );
-    if (Object.keys(parked).length) base.parked = parked;
-    const known = /* @__PURE__ */ new Map();
-    for (const entry of Object.values(remote.files))
-      for (const block of entry.blocks)
-        known.set(block.hash, Promise.resolve());
-    blocks = new PendingBlocks(
-      store,
-      await resume(store, remote.revision, options.pending),
-      options.pending
-    );
-    for (const hashed of blocks.hashes) known.set(hashed, Promise.resolve());
-    let begun;
-    const result = {
-      uploaded: 0,
-      downloaded: 0,
-      removed: 0,
-      moved: 0,
-      conflicts: [],
-      deferred: [],
-      notTrashed: [],
-      unchanged: 0
-    };
-    const ourBase = { ...base.files };
-    const actions = plan(files, ours(remote.files), ourBase);
-    checkDeletions(
-      actions,
-      files,
-      remote.files,
-      ourBase,
-      options.allowDeletions
-    );
-    const names = new Map(
-      Object.keys(remote.files).map((p) => [
-        p.normalize("NFC").toLowerCase(),
-        p
-      ])
-    );
-    for (const a of actions) {
-      const folded = a.path.normalize("NFC").toLowerCase();
-      if (names.has(folded) && names.get(folded) !== a.path)
-        throw new SyncError("caseCollision");
-      names.set(folded, a.path);
-    }
-    const keepRemote = async (path, entry, bytes) => {
-      const candidate = conflictPath(path, entry.hash);
-      let target = candidate;
-      for (let attempt = 0; attempt < 4; attempt++) {
-        const existing = await local.read(target);
-        const remoteExisting = next.files[target];
-        const collision = names.get(target.normalize("NFC").toLowerCase());
-        if ((!collision || collision === target) && (!remoteExisting || remoteExisting.hash === entry.hash) && (existing ? await hash(existing) === entry.hash : await local.apply(target, bytes, null) === true)) {
-          next.files[target] = entry;
-          base.files[target] = entry.hash;
-          names.set(target.normalize("NFC").toLowerCase(), target);
-          result.conflicts.push(target);
-          return;
-        }
-        const dot = candidate.lastIndexOf(".");
-        target = `${candidate.slice(0, dot)}-${crypto.randomUUID()}${candidate.slice(dot)}`;
-      }
-      throw new SyncError("localChanged");
-    };
-    const done = /* @__PURE__ */ new Set();
-    for (const [to, from] of moves(actions, files, remote.files, ourBase)) {
-      checkAbort(signal);
-      await local.check();
-      if (!await local.move(from, to, files[from].hash)) continue;
-      delete base.files[from];
-      base.files[to] = files[from].hash;
-      done.add(from).add(to);
-      result.moved++;
-    }
-    let ahead = 0;
-    const fetchAhead = (from) => {
-      for (ahead = Math.max(ahead, from); ahead < actions.length; ahead++) {
-        const { path, kind } = actions[ahead];
-        if (done.has(path) || !TRANSFERS.has(kind)) continue;
-        if (kind !== "download" || files[path]) return;
-        if (!pool.tryTake(remote.files[path].size)) return;
-        const bytes = download(store, remote.files[path], signal);
-        bytes.catch(() => {
-        });
-        fetching.set(path, bytes);
-      }
-    };
-    const fetched = async (path, entry) => {
-      let bytes = fetching.get(path);
-      if (!bytes) {
-        await pool.take(entry.size);
-        bytes = download(store, entry, signal);
-        fetching.set(path, bytes);
-      }
-      try {
-        return await bytes;
-      } finally {
-        fetching.delete(path);
-        pool.give(entry.size);
-      }
-    };
-    let reached = 0, sending = 0;
-    const report = () => progress("transferring", reached - sending, actions.length);
-    for (let i = 0; i < actions.length; i++) {
-      fetchAhead(i);
-      checkAbort(signal);
-      await local.check();
-      const { path, kind } = actions[i];
-      reached = i;
-      report();
-      const l = files[path], r = remote.files[path];
-      if (done.has(path)) continue;
-      if (kind === "equal") {
-        base.files[path] = l.hash;
-        result.unchanged++;
-        continue;
-      }
-      if (kind === "forget") {
-        delete base.files[path];
-        continue;
-      }
-      if (kind === "deleteRemote") {
-        delete next.files[path];
-        delete base.files[path];
-        result.removed++;
-        continue;
-      }
-      if (kind === "deleteLocal") {
-        const removed = await local.remove(path, l.hash);
-        if (removed === true) {
-          delete base.files[path];
-          result.removed++;
-        } else if (removed === "refused") result.notTrashed.push(path);
-        else result.deferred.push(path);
-        continue;
-      }
-      if (kind === "download" || kind === "conflict") {
-        const bytes = await fetched(path, r);
-        checkAbort(signal);
-        const applied = kind === "download" && await local.apply(path, bytes, l?.hash ?? null);
-        if (applied === "deferred") {
-          result.deferred.push(path);
-          continue;
-        }
-        if (applied === true) {
-          base.files[path] = r.hash;
-          result.downloaded++;
-          continue;
-        }
-        if (applied === false && kind === "download" && l) {
-          const gone = await local.remove(path, l.hash);
-          if (gone === "deferred" || gone === "refused") {
-            result[gone === "refused" ? "notTrashed" : "deferred"].push(path);
-            continue;
-          }
-          const placed = gone && await local.apply(path, bytes, null);
-          if (placed === true) {
-            base.files[path] = r.hash;
-            result.downloaded++;
-            continue;
-          }
-          if (gone || isObsidianSetting(path)) {
-            result.deferred.push(path);
-            continue;
-          }
-        }
-        await keepRemote(path, r, bytes);
-        if (kind === "download" && !l) {
-          result.deferred.push(path);
-          continue;
-        }
-      }
-      if (!l) {
-        result.deferred.push(path);
-        continue;
-      }
-      await pool.take(l.size);
-      const current = await local.read(path);
-      if (!current || await hash(current) !== l.hash) {
-        pool.give(l.size);
-        result.deferred.push(path);
-        continue;
-      }
-      sending++;
-      pool.run(l.size, async () => {
-        try {
-          await (begun ?? (begun = blocks.begin()));
-          await upload(
-            store,
-            l,
-            current,
-            known,
-            signal,
-            (hashed) => blocks.stored(hashed)
-          );
-          next.files[path] = l;
-          base.files[path] = l.hash;
-          result.uploaded++;
-        } finally {
-          sending--;
-          report();
-        }
-      });
-    }
-    reached = actions.length;
-    await pool.drain();
-    checkAbort(signal);
-    await local.check();
-    await ownLock();
-    progress("publishing", actions.length, actions.length);
-    next.trash = next.trash.slice(-MAX_TRASH);
-    await publish({
-      store,
-      raw,
-      remote,
-      next,
-      origin: {
-        at: new Date(store.now?.() ?? Date.now()).toISOString(),
-        device: options.device
-      },
-      keep: options.keep,
-      onKeep: options.onKeep,
-      cleanupDue: options.cleanupDue ?? false,
-      ownLock
-    });
-    await blocks.done();
-    if (!result.deferred.length && !result.notTrashed.length && next.revision)
-      base.revision = next.revision;
-    await options.saveBase(base);
-    completed = true;
-    return result;
-  } finally {
-    await Promise.allSettled([pool.settle(), ...fetching.values()]);
-    if (!completed) await blocks?.save();
-    try {
-      await lock.release();
-    } catch {
-      if (completed) throw new SyncError("unlockFailed");
-    }
-  }
-}
 
 // development/cloud-sync/src/scope.ts
 var PIECE = /(^\*\*\/|\/\*\*\/|\/\*\*$|\*+|\?|\[!?\]?[^\]]*\]|\\.)/u;
@@ -1445,6 +622,73 @@ async function readGitignore(files, root) {
     if (await files.stat(path).catch(() => true)) throw err;
     return "";
   }
+}
+
+// development/cloud-sync/src/content.ts
+async function hash(bytes) {
+  const sum = await crypto.subtle.digest("SHA-256", bytes.slice().buffer);
+  return Array.from(
+    new Uint8Array(sum),
+    (b) => b.toString(16).padStart(2, "0")
+  ).join("");
+}
+async function describe(bytes) {
+  if (bytes.length > MAX_FILE_SIZE) throw new SyncError("tooLarge");
+  const blocks2 = [];
+  for (let i = 0; i < bytes.length; i += CHUNK_SIZE) {
+    const chunk = bytes.subarray(i, i + CHUNK_SIZE);
+    blocks2.push({ hash: await hash(chunk), size: chunk.length });
+  }
+  return { hash: await hash(bytes), size: bytes.length, blocks: blocks2 };
+}
+function checkEntry(e) {
+  if (!e || !/^[a-f0-9]{64}$/.test(e.hash) || !Number.isSafeInteger(e.size) || e.size < 0 || e.size > MAX_FILE_SIZE || !Array.isArray(e.blocks) || e.blocks.length > Math.ceil(MAX_FILE_SIZE / CHUNK_SIZE))
+    throw new Error();
+  let total = 0;
+  for (const b of e.blocks) {
+    if (!b || !/^[a-f0-9]{64}$/.test(b.hash) || !Number.isSafeInteger(b.size) || b.size <= 0 || b.size > CHUNK_SIZE)
+      throw new Error();
+    total += b.size;
+  }
+  if (total !== e.size) throw new Error();
+}
+function parseManifest(raw) {
+  try {
+    if (raw.length > MAX_MANIFEST_SIZE) throw new Error();
+    const value = JSON.parse(
+      new TextDecoder("utf-8", { fatal: true }).decode(raw)
+    );
+    if (value.format !== FORMAT || typeof value.revision !== "string" || typeof value.updatedAt !== "string" || !value.files || Array.isArray(value.files) || value.trash !== void 0 && !Array.isArray(value.trash))
+      throw new Error();
+    const keys = Object.keys(value.files);
+    if (keys.length > MAX_FILES) throw new Error();
+    const folded = /* @__PURE__ */ new Set();
+    for (const path of keys) {
+      const canonical = path.normalize("NFC").toLowerCase();
+      if (!inScope(path) || folded.has(canonical)) throw new Error();
+      folded.add(canonical);
+      checkEntry(value.files[path]);
+    }
+    for (const t of value.trash ?? []) {
+      if (!t || typeof t.path !== "string" || !inScope(t.path) || !Number.isFinite(Date.parse(t.deletedAt)))
+        throw new Error();
+      checkEntry(t.entry);
+    }
+    return value;
+  } catch {
+    throw new SyncError("invalidManifest");
+  }
+}
+function parseBase(raw) {
+  if (raw == null) return { format: FORMAT, files: /* @__PURE__ */ Object.create(null) };
+  const b = raw;
+  if (b.format !== FORMAT || !b.files || Array.isArray(b.files) || b.revision !== void 0 && typeof b.revision !== "string" || [b.files, b.parked ?? {}].some(
+    (map) => Array.isArray(map) || Object.entries(map).some(
+      ([p, h]) => !inScope(p) || !/^[a-f0-9]{64}$/.test(h)
+    )
+  ))
+    throw new SyncError("invalidBase");
+  return b;
 }
 
 // development/cloud-sync/src/encryption.ts
@@ -1614,7 +858,7 @@ async function unlockEncryption(raw, password, pin) {
   return { cipher, metadata, fingerprint };
 }
 
-// node_modules/aws4fetch/dist/aws4fetch.esm.mjs
+// ../../../node_modules/aws4fetch/dist/aws4fetch.esm.mjs
 /**
  * @license MIT <https://opensource.org/licenses/MIT>
  * @copyright Michael Hart 2024
@@ -1848,9 +1092,89 @@ function guessServiceRegion(url, headers) {
   return [HOST_SERVICES[service] || service, region || ""];
 }
 
-// development/cloud-sync/src/transport.ts
+// development/cloud-sync/src/request-log.ts
+var KEPT = 400;
+var OWN = /* @__PURE__ */ new Set([
+  "v1",
+  "v2",
+  "blocks",
+  "snapshots",
+  "probes",
+  "pending",
+  "tmp",
+  "head.json",
+  "head.bin",
+  "lock.json",
+  "history.json",
+  "history.bin",
+  ".textus-sync",
+  "state.json"
+]);
+var UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/;
+function maskPart(part, previous) {
+  if (OWN.has(part)) return part;
+  const temporary = /^(.*)\.tmp-[0-9a-f-]{36}$/.exec(part);
+  if (temporary) return `${maskPart(temporary[1], previous)}.tmp-<uuid>`;
+  const uuid = UUID.exec(part);
+  if (uuid) return `<uuid>${part.slice(36)}`;
+  if (/^[0-9a-f]{64}$/.test(part)) return "<hash>";
+  if (previous === "blocks" && /^[0-9a-f]{2}$/.test(part)) return "<xx>";
+  const ext = /\.([A-Za-z0-9]{1,8})$/.exec(part)?.[1];
+  return ext ? `<name>.${ext.toLowerCase()}` : "<name>";
+}
+function maskPath(relative) {
+  if (!relative) return "<folder>/";
+  const parts = relative.split("/");
+  const out = parts.map(
+    (p, i) => p === "" ? "" : maskPart(safeDecode(p), safeDecode(parts[i - 1] ?? ""))
+  );
+  return `<folder>/${out.join("/")}`;
+}
+function safeDecode(part) {
+  try {
+    return decodeURIComponent(part);
+  } catch {
+    return part;
+  }
+}
+function reasonOf(body) {
+  const match = /<(?:[\w-]+:)?exception>\s*([A-Za-z][\w.]{0,60})\s*</.exec(body) ?? /<Code>\s*([A-Za-z][\w.]{0,60})\s*<\/Code>/.exec(body);
+  return match?.[1];
+}
+var RequestLog = class {
+  constructor() {
+    __publicField(this, "entries", []);
+    __publicField(this, "started", Date.now());
+    /** Recorded only while on: the person turns it on to report a problem. */
+    __publicField(this, "on", false);
+  }
+  add(entry2, startedAt) {
+    if (!this.on) return;
+    this.entries.push({ ...entry2, at: startedAt - this.started });
+    if (this.entries.length > KEPT) this.entries.splice(0, KEPT / 4);
+  }
+  clear() {
+    this.entries = [];
+    this.started = Date.now();
+  }
+  get size() {
+    return this.entries.length;
+  }
+  /** The log as text to paste: `about` first (versions, service, layout). */
+  text(about) {
+    const lines = this.entries.map((e) => {
+      const at = `+${(e.at / 1e3).toFixed(3)}s`.padEnd(10);
+      const notes = e.notes.length ? ` [${e.notes.join(", ")}]` : "";
+      const reason = e.reason ? ` ${e.reason}` : "";
+      return `${at} ${e.method.padEnd(8)} ${e.path}${notes} -> ${e.status}${reason} (${e.ms} ms)`;
+    });
+    return [...about, "", ...lines].join("\n");
+  }
+};
+
+// development/cloud-sync/src/http.ts
+var pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 var encodePath = (path) => path.split("/").map(encodeURIComponent).join("/");
-var pause2 = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 var REPEATABLE = /* @__PURE__ */ new Set([
   "GET",
   "HEAD",
@@ -1861,112 +1185,245 @@ var REPEATABLE = /* @__PURE__ */ new Set([
 ]);
 var ATTEMPTS = 4;
 var LONGEST_WAIT_S = 60;
-var RemoteStore = class {
-  constructor(config, credentials, fetch2, sleep = pause2) {
+var NOTED = ["depth", "overwrite", "if-none-match", "if-match"];
+var Gate = class {
+  constructor(pace, sleep, clock) {
+    this.pace = pace;
+    this.sleep = sleep;
+    this.clock = clock;
+    __publicField(this, "active", 0);
+    __publicField(this, "waiting", []);
+    __publicField(this, "next", 0);
+  }
+  async enter() {
+    while (this.active >= this.pace.concurrent)
+      await new Promise((wake) => this.waiting.push(wake));
+    this.active++;
+    const now = this.clock();
+    const at = Math.max(now, this.next);
+    this.next = at + this.pace.gap;
+    if (at > now) await this.sleep(at - now);
+  }
+  leave() {
+    this.active--;
+    this.waiting.shift()?.();
+  }
+};
+var Requester = class {
+  constructor(config, credentials, fetch2, sleep = pause, options = {}) {
     this.config = config;
     this.credentials = credentials;
     this.fetch = fetch2;
     this.sleep = sleep;
-    __publicField(this, "dirs", /* @__PURE__ */ new Map());
     /** The server's clock minus ours, from its last answer's Date. */
     __publicField(this, "skew", 0);
-    __publicField(this, "cache", /* @__PURE__ */ new Map());
     /** Until when every request waits: the server asked to be left. */
     __publicField(this, "quietUntil", 0);
+    __publicField(this, "cache", /* @__PURE__ */ new Map());
+    __publicField(this, "gate");
+    __publicField(this, "pace");
     /** Told when the server asks to wait, in seconds: the status says so. */
     __publicField(this, "onWait");
-    if (!credentials.account || !credentials.secret || providers[config.provider].transport === "dav" && credentials.account.includes(":"))
-      throw new SyncError("credentialsRequired");
+    __publicField(this, "log");
+    /** The remote folder's path on the server, for the log's paths. */
+    __publicField(this, "root");
+    __publicField(this, "clock");
+    this.pace = { ...providers[config.provider].pace, ...options.pace };
+    this.log = options.log;
+    this.root = options.root ?? "";
+    this.clock = options.clock ?? Date.now;
+    this.gate = new Gate(this.pace, sleep, this.clock);
   }
-  now() {
-    return Date.now() + this.skew;
+  get s3() {
+    return providers[this.config.provider].transport === "s3";
   }
-  target(key) {
-    if (!relativePath(key)) throw new SyncError("invalidPath");
-    const c = this.config;
-    const url = new URL(c.endpoint);
-    const prefix = `${c.prefix}/${key}`;
-    const s3 = providers[c.provider].transport === "s3";
-    if (s3 && !c.pathStyle) url.hostname = `${c.bucket}.${url.hostname}`;
-    url.pathname = url.pathname.replace(/\/$/, "") + "/" + encodePath(s3 && c.pathStyle ? `${c.bucket}/${prefix}` : prefix);
-    return url.toString();
+  async headers(method, url, body, extra) {
+    if (this.s3) {
+      const signed = await new AwsV4Signer({
+        url,
+        method,
+        body: body?.slice().buffer,
+        headers: {
+          ...extra,
+          "x-amz-content-sha256": await hash(body ?? new Uint8Array())
+        },
+        accessKeyId: this.credentials.account,
+        secretAccessKey: this.credentials.secret,
+        sessionToken: this.credentials.sessionToken || void 0,
+        service: "s3",
+        region: this.config.region,
+        cache: this.cache
+      }).sign();
+      return Object.fromEntries(signed.headers.entries());
+    }
+    const bytes = new TextEncoder().encode(
+      `${this.credentials.account}:${this.credentials.secret}`
+    );
+    return {
+      ...extra,
+      Authorization: `Basic ${btoa(Array.from(bytes, (b) => String.fromCharCode(b)).join(""))}`
+    };
   }
-  /** One request, sent again while the server is busy, and after no clear
-   *  answer if `repeat` (not a MOVE, nor the lock's DELETE: done the first
-   *  time, a second could take another device's lock). `unsure` hears of a
-   *  send that may have landed unanswered. */
-  async request(method, url, body, extra = {}, {
-    repeat = REPEATABLE.has(method),
-    unsure
-  } = {}) {
+  /** One request, sent again while the server is busy (its pace's tries),
+   *  and after no clear answer if `repeat` (not a MOVE, nor the lock's
+   *  DELETE: done the first time, a second could take another device's
+   *  lock). Still busy after that: the sync stops ("serviceBusy"). */
+  async send(method, url, body, extra = {}, { repeat = REPEATABLE.has(method), unsure } = {}) {
+    let busyCount = 0;
     for (let attempt = 0; ; attempt++) {
-      const quiet = this.quietUntil - Date.now();
+      const quiet = this.quietUntil - this.clock();
       if (quiet > 0) await this.sleep(quiet);
-      let headers = { ...extra };
-      if (providers[this.config.provider].transport === "s3") {
-        const signed = await new AwsV4Signer({
-          url,
-          method,
-          body: body?.slice().buffer,
-          headers: {
-            ...headers,
-            "x-amz-content-sha256": await hash(body ?? new Uint8Array())
-          },
-          accessKeyId: this.credentials.account,
-          secretAccessKey: this.credentials.secret,
-          sessionToken: this.credentials.sessionToken || void 0,
-          service: "s3",
-          region: this.config.region,
-          cache: this.cache
-        }).sign();
-        headers = Object.fromEntries(signed.headers.entries());
-      } else {
-        const bytes = new TextEncoder().encode(
-          `${this.credentials.account}:${this.credentials.secret}`
-        );
-        headers.Authorization = `Basic ${btoa(Array.from(bytes, (b) => String.fromCharCode(b)).join(""))}`;
-      }
+      const headers = await this.headers(method, url, body, extra);
+      await this.gate.enter();
+      const started = Date.now();
       let response;
       try {
         response = await this.fetch(url, { method, body, headers });
       } catch {
+        this.note(method, url, extra, "no answer", started);
         if (!repeat || attempt + 1 >= ATTEMPTS)
           throw new SyncError("networkError");
         unsure?.();
-        await this.sleep(backoff(attempt));
+        await this.sleep(backoff(500, attempt));
         continue;
+      } finally {
+        this.gate.leave();
       }
+      await this.note(method, url, extra, response, started);
       if (response.status >= 300 && response.status < 400 && url.startsWith("https:") && /^http:/i.test(response.headers["location"] ?? ""))
         throw new SyncError("insecureRedirect");
       const date = Date.parse(response.headers["date"] ?? "");
       if (Number.isFinite(date)) this.skew = date - Date.now();
       const busy = [429, 503].includes(response.status);
       const gateway = [502, 504].includes(response.status);
-      if (!(busy || gateway && repeat) || attempt + 1 >= ATTEMPTS)
-        return response;
-      if (gateway) unsure?.();
-      const asked = retryAfter(response.headers["retry-after"]);
-      if (asked > LONGEST_WAIT_S) throw new SyncError("rateLimited");
-      const wait = Math.max(backoff(attempt), asked * 1e3);
       if (busy) {
-        this.quietUntil = Math.max(this.quietUntil, Date.now() + wait);
-        if (asked) this.onWait?.(asked);
+        if (++busyCount >= this.pace.busyTries)
+          throw new SyncError(
+            response.status === 429 ? "rateLimited" : "serviceBusy",
+            [response.status]
+          );
+        const asked = retryAfter(response.headers["retry-after"]);
+        if (asked > LONGEST_WAIT_S) throw new SyncError("rateLimited");
+        const wait = Math.max(
+          backoff(this.pace.busyWait, busyCount - 1),
+          asked * 1e3
+        );
+        this.quietUntil = Math.max(this.quietUntil, this.clock() + wait);
+        this.onWait?.(Math.ceil(wait / 1e3));
+        await this.sleep(wait);
+        continue;
       }
-      await this.sleep(wait);
+      if (!gateway || !repeat || attempt + 1 >= ATTEMPTS) return response;
+      unsure?.();
+      await this.sleep(backoff(500, attempt));
     }
   }
-  require(response) {
-    if (response.status >= 200 && response.status < 300) return;
-    if ([401, 403].includes(response.status))
-      throw new SyncError("permissionError", [response.status]);
-    if (response.status === 429) throw new SyncError("rateLimited");
-    if (response.status === 507) throw new SyncError("quotaError");
-    throw new SyncError("httpError", [response.status]);
+  /** The request in the log, when it is on: never a credential or a name. */
+  async note(method, url, extra, response, started) {
+    const log = this.log;
+    if (!log?.on) return;
+    const notes = Object.entries(extra).filter(([k]) => NOTED.includes(k.toLowerCase())).map(([k, v]) => `${k}: ${v}`);
+    if (extra.Destination) notes.push(`to ${this.pathOf(extra.Destination)}`);
+    let reason;
+    if (response !== "no answer" && response.status >= 400)
+      reason = reasonOf(await response.text().catch(() => ""));
+    log.add(
+      {
+        method,
+        path: this.pathOf(url),
+        notes,
+        status: response === "no answer" ? response : response.status,
+        ms: Date.now() - started,
+        reason
+      },
+      started
+    );
+  }
+  /** A request's path as the log shows it: under the remote folder, by
+   *  shape; above it (a parent folder made), by depth only. */
+  pathOf(url) {
+    let parsed;
+    try {
+      parsed = new URL(url);
+    } catch {
+      return "<invalid>";
+    }
+    const query = parsed.search ? "?list" : "";
+    const path = parsed.pathname;
+    if (path === this.root || path === `${this.root}/`)
+      return `<folder>/${query}`;
+    if (this.root && path.startsWith(`${this.root}/`))
+      return maskPath(path.slice(this.root.length + 1)) + query;
+    const depth = path.split("/").filter(Boolean).length;
+    return `<server>/${"<name>/".repeat(Math.max(0, depth - 1))}`;
+  }
+};
+function backoff(first, attempt) {
+  return first * 2 ** attempt * (0.8 + Math.random() * 0.4);
+}
+function retryAfter(value) {
+  if (!value) return 0;
+  const seconds = Number(value);
+  if (Number.isFinite(seconds)) return Math.max(0, seconds);
+  const at = Date.parse(value);
+  return Number.isFinite(at) ? Math.max(0, (at - Date.now()) / 1e3) : 0;
+}
+function require2(response) {
+  if (response.status >= 200 && response.status < 300) return;
+  if ([401, 403].includes(response.status))
+    throw new SyncError("permissionError", [response.status]);
+  if (response.status === 429) throw new SyncError("rateLimited");
+  if (response.status === 503) throw new SyncError("serviceBusy", [503]);
+  if (response.status === 507) throw new SyncError("quotaError");
+  throw new SyncError("httpError", [response.status]);
+}
+
+// development/cloud-sync/src/transport.ts
+function tagOf(etag, size, modified) {
+  const e = etag?.trim().replace(/^W\//, "").replace(/^"|"$/g, "");
+  if (e) return e;
+  return modified ? `${size}@${Date.parse(modified) || modified}` : "";
+}
+var RemoteStore = class {
+  constructor(config, credentials, fetch2, sleep = pause, options = {}) {
+    this.config = config;
+    __publicField(this, "dirs", /* @__PURE__ */ new Map());
+    __publicField(this, "http");
+    __publicField(this, "dav");
+    this.dav = providers[config.provider].transport === "dav";
+    if (!credentials.account || !credentials.secret || this.dav && credentials.account.includes(":"))
+      throw new SyncError("credentialsRequired");
+    this.http = new Requester(config, credentials, fetch2, sleep, {
+      ...options,
+      root: new URL(this.folderUrl()).pathname.replace(/\/$/, "")
+    });
+  }
+  set onWait(listener) {
+    this.http.onWait = listener;
+  }
+  now() {
+    return Date.now() + this.http.skew;
+  }
+  /** The remote folder's address, ending in "/". */
+  folderUrl() {
+    const c = this.config;
+    const url = new URL(c.endpoint);
+    const s3 = !this.dav;
+    if (s3 && !c.pathStyle) url.hostname = `${c.bucket}.${url.hostname}`;
+    url.pathname = url.pathname.replace(/\/$/, "") + "/" + encodePath(s3 && c.pathStyle ? `${c.bucket}/${c.prefix}` : c.prefix) + "/";
+    return url.toString();
+  }
+  target(key) {
+    if (!relativePath(key)) throw new SyncError("invalidPath");
+    return this.folderUrl() + encodePath(key);
+  }
+  request(method, url, body, extra = {}, options = {}) {
+    return this.http.send(method, url, body, extra, options);
   }
   /** The folders `key` goes in, made from the deepest up: those there
    *  already cost one refused MKCOL at most. */
   async parents(key) {
-    if (providers[this.config.provider].transport !== "dav") return;
+    if (!this.dav) return;
     const parts = `${this.config.prefix}/${key}`.split("/").slice(0, -1);
     const paths = parts.map(
       (_, i) => parts.slice(0, i + 1).map(encodeURIComponent).join("/") + "/"
@@ -1998,7 +1455,7 @@ var RemoteStore = class {
     const res = await this.request("MKCOL", url);
     if (res.status >= 200 && res.status < 300 || res.status === 405)
       return true;
-    if ([401, 403, 429, 507].includes(res.status)) this.require(res);
+    if ([401, 403, 429, 507].includes(res.status)) require2(res);
     return this.isFolder(url);
   }
   async isFolder(url) {
@@ -2006,29 +1463,47 @@ var RemoteStore = class {
     return res.status === 207 || res.status === 200;
   }
   async get(key) {
-    const res = await this.request("GET", this.target(key), void 0, {});
+    return (await this.read(key))?.bytes ?? null;
+  }
+  /** A file's content, and its tag as the answer gives it. */
+  async read(key) {
+    const res = await this.request("GET", this.target(key));
     if (res.status === 404) return null;
-    this.require(res);
-    return res.bytes();
+    require2(res);
+    const bytes = await res.bytes();
+    return {
+      bytes,
+      tag: tagOf(
+        res.headers["etag"],
+        bytes.length,
+        res.headers["last-modified"]
+      )
+    };
   }
   async has(key) {
     const res = await this.request("HEAD", this.target(key));
     if (res.status === 404) return false;
-    this.require(res);
+    require2(res);
     return true;
   }
   async put(key, bytes) {
+    await this.putTagged(key, bytes);
+  }
+  /** A PUT, its folders made when it says one is missing; the new tag
+   *  when the answer names it. */
+  async putTagged(key, bytes) {
     const url = this.target(key);
-    const dav = providers[this.config.provider].transport === "dav";
     let res = await this.request("PUT", url, bytes);
-    if (dav && [404, 409].includes(res.status)) {
+    if (this.dav && [404, 409].includes(res.status)) {
       await this.parents(key);
       res = await this.request("PUT", url, bytes);
     }
-    this.require(res);
+    require2(res);
+    const etag = res.headers["etag"];
+    return etag ? tagOf(etag, bytes.length, void 0) : "";
   }
   async create(key, bytes) {
-    if (providers[this.config.provider].transport === "s3") {
+    if (!this.dav) {
       let resent = false;
       const res = await this.request(
         "PUT",
@@ -2042,11 +1517,12 @@ var RemoteStore = class {
         const there = await this.get(key);
         return !!there && await hash(there) === await hash(bytes);
       }
-      this.require(res);
+      require2(res);
       return true;
     }
     const temporary = `${key}.tmp-${crypto.randomUUID()}`;
     await this.put(temporary, bytes);
+    let moved = false;
     try {
       const res = await this.request(
         "MOVE",
@@ -2054,12 +1530,13 @@ var RemoteStore = class {
         void 0,
         { Destination: this.target(key), Overwrite: "F" }
       );
+      moved = res.status >= 200 && res.status < 300;
       if (res.status === 412 || res.status === 409 && await this.has(key))
         return false;
-      this.require(res);
+      require2(res);
       return true;
     } finally {
-      await this.remove(temporary).catch(() => {
+      if (!moved) await this.remove(temporary).catch(() => {
       });
     }
   }
@@ -2069,25 +1546,14 @@ var RemoteStore = class {
       this.target(key),
       void 0,
       {},
-      {
-        repeat: key !== LOCK
-      }
+      // Done the first time, a second could take another device's lock.
+      { repeat: key !== LOCK && key !== PLAIN_LOCK }
     );
-    if (res.status !== 404) this.require(res);
+    if (res.status !== 404) require2(res);
   }
 };
-function backoff(attempt) {
-  return 500 * 2 ** attempt * (0.8 + Math.random() * 0.4);
-}
-function retryAfter(value) {
-  if (!value) return 0;
-  const seconds = Number(value);
-  if (Number.isFinite(seconds)) return Math.max(0, seconds);
-  const at = Date.parse(value);
-  return Number.isFinite(at) ? Math.max(0, (at - Date.now()) / 1e3) : 0;
-}
-async function testConnection(store) {
-  const key = `v1/probes/${crypto.randomUUID()}`;
+async function testConnection(store, dir = "v1/probes") {
+  const key = `${dir}/${crypto.randomUUID()}`;
   const original = crypto.getRandomValues(new Uint8Array(32));
   let created = false;
   try {
@@ -2113,6 +1579,24 @@ async function refused(code, run) {
       throw new SyncError(code);
     throw error;
   }
+}
+
+// development/cloud-sync/src/plain-store.ts
+async function refusePlainFolder(raw) {
+  if (await raw.has(PLAIN_STATE)) throw new SyncError("remoteHoldsPlain");
+}
+async function openPlainStore(raw) {
+  const head = await raw.get(HEAD);
+  if (!head) await refusePlainFolder(raw);
+  let format;
+  try {
+    format = head && JSON.parse(new TextDecoder().decode(head))?.format;
+  } catch {
+    format = void 0;
+  }
+  if (format === ENCRYPTION_FORMAT || await raw.has(ENCRYPTED_HEAD))
+    throw new SyncError("remoteEncrypted");
+  return raw;
 }
 
 // development/cloud-sync/src/encrypted-store.ts
@@ -2185,6 +1669,7 @@ async function openEncryptedStore(raw, password, options = {}) {
   }
   if (options.pin || await raw.has(ENCRYPTED_HEAD))
     throw new SyncError("encryptionMetadataMissing");
+  await refusePlainFolder(raw);
   await testConnection(raw);
   checkAbort(options.signal);
   const owner = encode({
@@ -2224,18 +1709,51 @@ async function openEncryptedStore(raw, password, options = {}) {
   }
 }
 
-// development/cloud-sync/src/plain-store.ts
-async function openPlainStore(raw) {
-  const head = await raw.get(HEAD);
-  let format;
-  try {
-    format = head && JSON.parse(new TextDecoder().decode(head))?.format;
-  } catch {
-    format = void 0;
+// development/cloud-sync/src/planner.ts
+function plan(local, remote, base) {
+  return [
+    .../* @__PURE__ */ new Set([
+      ...Object.keys(local),
+      ...Object.keys(remote),
+      ...Object.keys(base)
+    ])
+  ].sort().map((path) => ({
+    path,
+    kind: decide(path, local[path]?.hash, remote[path]?.hash, base[path])
+  }));
+}
+function decide(path, l, r, b) {
+  return l === r ? l ? "equal" : "forget" : !l ? r === b ? "deleteRemote" : "download" : !r ? l === b ? "deleteLocal" : "upload" : l === b ? "download" : r === b ? "upload" : (
+    // Obsidian's settings have no copy to keep: the synced
+    // one wins.
+    isObsidianSetting(path) ? "download" : "conflict"
+  );
+}
+function moves(actions, local, remote, base) {
+  const gone = /* @__PURE__ */ new Map();
+  for (const a of actions)
+    if (a.kind === "deleteLocal" && !gone.has(local[a.path].hash))
+      gone.set(local[a.path].hash, a.path);
+  const pairs = /* @__PURE__ */ new Map();
+  for (const a of actions) {
+    const from = gone.get(remote[a.path]?.hash);
+    if (a.kind === "download" && from && !local[a.path] && !base[a.path]) {
+      pairs.set(a.path, from);
+      gone.delete(remote[a.path].hash);
+    }
   }
-  if (format === ENCRYPTION_FORMAT || await raw.has(ENCRYPTED_HEAD))
-    throw new SyncError("remoteEncrypted");
-  return raw;
+  return pairs;
+}
+function conflictPath(path, hash3) {
+  const safe = path.replace(/^\.textus\//, "Textus project/");
+  const dot = safe.lastIndexOf(".");
+  const end = dot > safe.lastIndexOf("/") + 1 ? dot : safe.length;
+  return `Sync conflicts/${safe.slice(0, end)} (${hash3.slice(0, 8)})${safe.slice(end)}`;
+}
+function beside(path, tag) {
+  const dot = path.lastIndexOf(".");
+  const cut = dot > path.lastIndexOf("/") + 1 ? dot : path.length;
+  return `${path.slice(0, cut)} (${tag.slice(0, 8)})${path.slice(cut)}`;
 }
 
 // development/cloud-sync/src/reservations.ts
@@ -2297,19 +1815,19 @@ var ScanCache = class {
       for (const [path, row2] of Object.entries(raw.files)) {
         if (!Array.isArray(row2)) continue;
         const [size, modifiedMs, at, sum, listed] = row2;
-        const blocks = listed ?? (size ? [{ hash: sum, size }] : []);
-        const entry = {
+        const blocks2 = listed ?? (size ? [{ hash: sum, size }] : []);
+        const entry2 = {
           hash: sum,
-          size: Array.isArray(blocks) ? blocks.reduce((total, b) => total + b?.size, 0) : NaN,
-          blocks
+          size: Array.isArray(blocks2) ? blocks2.reduce((total, b) => total + b?.size, 0) : NaN,
+          blocks: blocks2
         };
         try {
-          checkEntry(entry);
+          checkEntry(entry2);
         } catch {
           continue;
         }
         if ([size, modifiedMs, at].every(Number.isFinite))
-          seen.set(path, { size, modifiedMs, at, entry });
+          seen.set(path, { size, modifiedMs, at, entry: entry2 });
       }
     } catch {
     }
@@ -2317,9 +1835,9 @@ var ScanCache = class {
   }
   async save(seen) {
     const files = /* @__PURE__ */ Object.create(null);
-    for (const [path, { size, modifiedMs, at, entry }] of seen) {
-      const own = entry.size === size && entry.blocks.length === (size ? 1 : 0) && (!size || entry.blocks[0].hash === entry.hash);
-      files[path] = own ? [size, modifiedMs, at, entry.hash] : [size, modifiedMs, at, entry.hash, entry.blocks];
+    for (const [path, { size, modifiedMs, at, entry: entry2 }] of seen) {
+      const own = entry2.size === size && entry2.blocks.length === (size ? 1 : 0) && (!size || entry2.blocks[0].hash === entry2.hash);
+      files[path] = own ? [size, modifiedMs, at, entry2.hash] : [size, modifiedMs, at, entry2.hash, entry2.blocks];
     }
     await this.storage.set(await scanKey(this.root), { format: 1, files });
   }
@@ -2360,9 +1878,14 @@ var Workspace = class {
   wants(path) {
     return this.scope.wants(path) && !this.large.has(path) && !this.inOwnTrash(path);
   }
+  /** The folders scan walks into: the person's rules, and Textus's own
+   *  project folders. */
+  enters(dir) {
+    return this.scope.enters(dir) || dir === ".textus" || /^\.textus\/(library|memory|skills)(\/|$)/.test(dir) || this.scope.obsidian && dir === ".obsidian";
+  }
   limitRemote(remote) {
-    for (const [path, entry] of Object.entries(remote))
-      if (entry.size > this.limit && this.scope.wants(path))
+    for (const [path, entry2] of Object.entries(remote))
+      if (entry2.size > this.limit && this.scope.wants(path))
         this.large.add(path);
   }
   async check() {
@@ -2466,14 +1989,14 @@ var Workspace = class {
       if (++visits > MAX_FILES || relative.split("/").length > 48)
         throw new SyncError("tooManyFiles");
       const dir = relative ? `${this.root}/${relative}` : this.root;
-      for (const entry of await this.api.files.list(dir)) {
-        const rel = relative ? `${relative}/${entry.name}` : entry.name;
-        if (entry.isDir) {
+      for (const entry2 of await this.api.files.list(dir)) {
+        const rel = relative ? `${relative}/${entry2.name}` : entry2.name;
+        if (entry2.isDir) {
           if (this.scope.enters(rel) || /^\.textus\/(library|memory|skills)(\/|$)/.test(rel))
             await walk(rel);
         } else if (this.wants(rel)) {
           if (++visits > MAX_FILES) throw new SyncError("tooManyFiles");
-          await add(rel, entry);
+          await add(rel, entry2);
         }
       }
     };
@@ -2865,36 +2388,1015 @@ var Settings = class {
   }
 };
 
-// development/cloud-sync/src/connection.ts
-async function testDraft(config, credentials, fetch2, signal) {
-  const store = new RemoteStore(config, credentials, fetch2);
-  await testConnection(
-    config.encrypt ? await openEncryptedStore(store, credentials.syncPassword ?? "", {
-      signal
-    }) : await openPlainStore(store)
-  );
+// development/cloud-sync/src/listing.ts
+var ENTITIES = {
+  amp: "&",
+  lt: "<",
+  gt: ">",
+  quot: '"',
+  apos: "'"
+};
+function unescapeXml(text) {
+  return text.replace(/&(#x[0-9a-f]+|#\d+|\w+);/gi, (all, name) => {
+    if (name[0] === "#")
+      return String.fromCodePoint(
+        name[1].toLowerCase() === "x" ? parseInt(name.slice(2), 16) : Number(name.slice(1))
+      );
+    return ENTITIES[name] ?? all;
+  });
 }
-async function recoverLock(store, {
-  language,
-  confirm,
-  signal
-}) {
-  const raw = await store.get(LOCK);
-  if (!raw) return "noLock";
-  let at = "\u2014";
+function field(xml, tag) {
+  const match = new RegExp(
+    `<(?:[\\w.-]+:)?${tag}(?:\\s[^>]*)?>([\\s\\S]*?)</(?:[\\w.-]+:)?${tag}>`,
+    "i"
+  ).exec(xml);
+  return match ? unescapeXml(match[1].trim()) : void 0;
+}
+function blocks(xml, tag) {
+  const re = new RegExp(
+    `<(?:[\\w.-]+:)?${tag}(?:\\s[^>]*)?>([\\s\\S]*?)</(?:[\\w.-]+:)?${tag}>`,
+    "gi"
+  );
+  return [...xml.matchAll(re)].map((m) => m[1]);
+}
+function parseMultistatus(xml) {
+  return blocks(xml, "response").flatMap((response) => {
+    const href = field(response, "href");
+    if (!href) return [];
+    const ok = blocks(response, "propstat").filter(
+      (p) => / 200 /.test(` ${field(p, "status") ?? "HTTP/1.1 200 OK"} `)
+    );
+    const props = ok.join("\n");
+    const folder = /<(?:[\w.-]+:)?collection\s*\/?>/i.test(
+      field(props, "resourcetype") ?? ""
+    );
+    const size = Number(field(props, "getcontentlength") ?? 0);
+    return [
+      {
+        name: href,
+        folder,
+        size: Number.isFinite(size) ? size : 0,
+        etag: field(props, "getetag") || void 0,
+        modified: field(props, "getlastmodified") || void 0
+      }
+    ];
+  });
+}
+function parseObjectList(xml) {
+  const items = blocks(xml, "Contents").flatMap((c) => {
+    const key = field(c, "Key");
+    if (key === void 0) return [];
+    return [
+      {
+        name: key,
+        folder: false,
+        size: Number(field(c, "Size") ?? 0) || 0,
+        etag: field(c, "ETag"),
+        modified: field(c, "LastModified")
+      }
+    ];
+  });
+  const truncated = field(xml, "IsTruncated") === "true";
+  return {
+    items,
+    next: truncated ? field(xml, "NextContinuationToken") : void 0
+  };
+}
+function nextLink(header2) {
+  return header2 ? /<([^>]+)>\s*;\s*rel="?next"?/i.exec(header2)?.[1] ?? null : null;
+}
+var PROPFIND_BODY = `<?xml version="1.0" encoding="utf-8"?>
+<d:propfind xmlns:d="DAV:"><d:prop><d:resourcetype/><d:getcontentlength/><d:getetag/><d:getlastmodified/></d:prop></d:propfind>`;
+
+// development/cloud-sync/src/plain-remote.ts
+var PlainStore = class {
+  constructor(store) {
+    this.store = store;
+  }
+  now() {
+    return this.store.now();
+  }
+  get(key) {
+    return this.store.get(key);
+  }
+  has(key) {
+    return this.store.has(key);
+  }
+  put(key, bytes) {
+    return this.store.put(key, bytes);
+  }
+  create(key, bytes) {
+    return this.store.create(key, bytes);
+  }
+  remove(key) {
+    return this.store.remove(key);
+  }
+  read(path) {
+    return this.store.read(path);
+  }
+  async list(enters, signal) {
+    const listing = { files: /* @__PURE__ */ new Map(), entries: /* @__PURE__ */ new Map() };
+    if (this.store.dav) await this.listDav(listing, enters, signal);
+    else await this.listS3(listing, enters, signal);
+    return listing;
+  }
+  /** One PROPFIND (Depth: 1) a folder: Nutstore, nginx and others refuse
+   *  an infinite depth. Pages its answer names (Link: next) are read too. */
+  async listDav(listing, enters, signal) {
+    const root = this.store.folderUrl();
+    const folders = [""];
+    let count = 0;
+    while (folders.length) {
+      checkAbort(signal);
+      const dir = folders.shift();
+      let url = dir ? `${root}${encodePath(dir)}/` : root;
+      const base = new URL(url);
+      let entries = 0;
+      while (url) {
+        const res = await this.store.request(
+          "PROPFIND",
+          url,
+          new TextEncoder().encode(PROPFIND_BODY),
+          { Depth: "1", "Content-Type": "application/xml; charset=utf-8" }
+        );
+        if (res.status === 404 && !dir) return;
+        require2(res);
+        for (const item of parseMultistatus(await res.text())) {
+          const name = childName(base, item);
+          if (name === null) continue;
+          entries++;
+          if (++count > MAX_FILES) throw new SyncError("tooManyFiles");
+          const path = dir ? `${dir}/${name}` : name;
+          if (item.folder) {
+            if (path.split("/").length > 48)
+              throw new SyncError("tooManyFiles");
+            if (path !== PLAIN_DIR && enters(path)) folders.push(path);
+          } else listing.files.set(path, statOf(item));
+        }
+        const next = nextLink(res.headers["link"]);
+        url = next && new URL(next, url).origin === base.origin ? new URL(next, url).toString() : null;
+      }
+      listing.entries.set(dir, entries);
+    }
+  }
+  async listS3(listing, enters, signal) {
+    const c = this.store.config;
+    const url = new URL(this.store.folderUrl());
+    const endpointPath = new URL(c.endpoint).pathname.replace(/\/$/, "");
+    url.pathname = c.pathStyle ? `${endpointPath}/${encodeURIComponent(c.bucket)}/` : `${endpointPath}/`;
+    const prefix = `${c.prefix}/`;
+    let token;
+    do {
+      checkAbort(signal);
+      const query = new URLSearchParams({ "list-type": "2", prefix });
+      if (token) query.set("continuation-token", token);
+      url.search = query.toString();
+      const res = await this.store.request("GET", url.toString());
+      require2(res);
+      const page = parseObjectList(await res.text());
+      for (const item of page.items) {
+        if (!item.name.startsWith(prefix)) continue;
+        const path = item.name.slice(prefix.length);
+        if (listing.files.size >= MAX_FILES)
+          throw new SyncError("tooManyFiles");
+        const parts = path.split("/");
+        const dirs = parts.slice(0, -1).map((_, i) => parts.slice(0, i + 1).join("/"));
+        if (!path || path.endsWith("/") || dirs[0] === PLAIN_DIR) continue;
+        if (dirs.every(enters)) listing.files.set(path, statOf(item));
+      }
+      token = page.next;
+    } while (token);
+  }
+  async stat(path) {
+    if (!this.store.dav) {
+      const res2 = await this.store.request("HEAD", this.store.target(path));
+      if (res2.status === 404) return null;
+      require2(res2);
+      return {
+        size: Number(res2.headers["content-length"] ?? 0),
+        tag: tagOf(res2.headers["etag"], 0, res2.headers["last-modified"])
+      };
+    }
+    const res = await this.store.request(
+      "PROPFIND",
+      this.store.target(path),
+      new TextEncoder().encode(PROPFIND_BODY),
+      { Depth: "0", "Content-Type": "application/xml; charset=utf-8" }
+    );
+    if (res.status === 404) return null;
+    require2(res);
+    const [item] = parseMultistatus(await res.text());
+    return item ? statOf(item) : null;
+  }
+  async write(path, bytes) {
+    const safe = this.store.dav && providers[this.store.config.provider].safeWrite;
+    let tag;
+    if (safe) {
+      const temporary = `${PLAIN_DIR}/tmp/${crypto.randomUUID()}`;
+      await this.store.putTagged(temporary, bytes);
+      try {
+        if (!await this.move(temporary, path, true))
+          throw new SyncError("httpError", [409]);
+      } catch (error) {
+        await this.store.remove(temporary).catch(() => {
+        });
+        throw error;
+      }
+      tag = "";
+    } else tag = await this.store.putTagged(path, bytes);
+    if (tag) return { size: bytes.length, tag };
+    return this.stat(path);
+  }
+  /** MOVE `from` to `to`; true once moved. Not overwriting, a `to` there
+   *  already is false. Its folders are made when the server says one is
+   *  missing. */
+  async move(from, to, overwrite) {
+    const send = () => this.store.request("MOVE", this.store.target(from), void 0, {
+      Destination: this.store.target(to),
+      Overwrite: overwrite ? "T" : "F"
+    });
+    let res = await send();
+    if ([404, 409].includes(res.status) && !await this.store.has(from))
+      return false;
+    if (res.status === 409 && !overwrite && await this.store.has(to))
+      return false;
+    if (res.status === 409) {
+      await this.store.parents(to);
+      res = await send();
+    }
+    if (res.status === 412) return false;
+    require2(res);
+    return true;
+  }
+  async rename(from, to) {
+    if (!this.store.dav) return false;
+    return this.move(from, to, false);
+  }
+  async removeFolder(path) {
+    if (!this.store.dav) return;
+    const res = await this.store.request(
+      "DELETE",
+      `${this.store.target(path)}/`
+    );
+    if (res.status !== 404) require2(res);
+  }
+};
+function statOf(item) {
+  return { size: item.size, tag: tagOf(item.etag, item.size, item.modified) };
+}
+function childName(base, item) {
+  let path;
   try {
-    const parsed = JSON.parse(new TextDecoder().decode(raw));
-    if (typeof parsed.startedAt === "string" && Number.isFinite(Date.parse(parsed.startedAt)))
-      at = new Date(parsed.startedAt).toLocaleString(language);
+    path = item.name.replace(/^[a-z][a-z0-9+.-]*:\/\/[^/]*/i, "").split("/").map(decodeURIComponent).join("/");
+  } catch {
+    return null;
+  }
+  const folder = decodeURIComponent(base.pathname).replace(/\/?$/, "/");
+  const rest = path.replace(/\/$/, "");
+  if (!`${rest}/`.startsWith(folder) || `${rest}/` === folder) return null;
+  const name = rest.slice(folder.length);
+  return name && !name.includes("/") ? name : null;
+}
+
+// development/cloud-sync/src/pending.ts
+var KEPT2 = 2e4;
+var SAVE_EVERY = 100;
+var markerKey = (id) => `v1/pending/${id}.json`;
+function parsePending(value) {
+  const p = value;
+  if (!p || typeof p.revision !== "string" || !Array.isArray(p.hashes))
+    return null;
+  return {
+    revision: p.revision,
+    marker: typeof p.marker === "string" ? p.marker : void 0,
+    hashes: p.hashes.filter((h) => typeof h === "string")
+  };
+}
+async function resume(store, revision, saved) {
+  const last = parsePending(await saved?.load());
+  if (last && last.revision === revision && (revision || last.marker && await store.has(markerKey(last.marker))))
+    return last;
+  return { revision, hashes: [] };
+}
+var PendingBlocks = class {
+  constructor(store, pending, saved) {
+    this.store = store;
+    this.pending = pending;
+    this.saved = saved;
+    __publicField(this, "since", 0);
+    __publicField(this, "saving", Promise.resolve());
+  }
+  get hashes() {
+    return this.pending.hashes;
+  }
+  /** Before a first upload stores anything: its marker on the remote. */
+  async begin() {
+    if (this.pending.revision || this.pending.marker) return;
+    const marker = crypto.randomUUID();
+    await this.store.put(markerKey(marker), encode({}));
+    this.pending.marker = marker;
+  }
+  stored(hash3) {
+    this.pending.hashes.push(hash3);
+    if (++this.since >= SAVE_EVERY) void this.save();
+  }
+  /** Kept for the next run: this one stopped before publishing. */
+  save() {
+    if (!this.saved) return Promise.resolve();
+    this.since = 0;
+    const { revision, marker, hashes: hashes2 } = this.pending;
+    const kept = { revision, marker, hashes: hashes2.slice(-KEPT2) };
+    this.saving = this.saving.then(() => this.saved.save(kept)).catch(() => {
+    });
+    return this.saving;
+  }
+  /** Published: every block is named by the manifest now. */
+  async done() {
+    await this.saving;
+    await this.saved?.save(null).catch(() => {
+    });
+    const { marker } = this.pending;
+    if (marker) await this.store.remove(markerKey(marker)).catch(() => {
+    });
+  }
+};
+var pendingIn = (storage, key) => ({
+  load: () => storage.get(`pending:${key}`),
+  save: (pending) => storage.set(`pending:${key}`, pending)
+});
+
+// development/cloud-sync/src/lock.ts
+var lockNoteIn = (storage, key) => ({
+  load: () => storage.get(`lock:${key}`),
+  save: (note) => storage.set(`lock:${key}`, note)
+});
+var RENEW_MS = 1e4;
+var STALE_MS = 3 * RENEW_MS;
+function parseNote(value) {
+  const n = value;
+  return n && typeof n.id === "string" && typeof n.startedAt === "string" && typeof n.seen === "number" ? { id: n.id, startedAt: n.startedAt, seen: n.seen } : null;
+}
+var same = (a, b) => !!a && new TextDecoder().decode(a) === new TextDecoder().decode(b);
+var pause2 = (ms) => new Promise((done) => setTimeout(done, ms));
+var RemoteLock = class {
+  constructor(store, note, signal, key = LOCK) {
+    this.store = store;
+    this.note = note;
+    this.signal = signal;
+    this.key = key;
+    __publicField(this, "owner", {
+      id: crypto.randomUUID(),
+      startedAt: (/* @__PURE__ */ new Date()).toISOString()
+    });
+    __publicField(this, "renew");
+    __publicField(this, "bytes", () => encode(this.owner));
+  }
+  noted() {
+    return this.note?.save({ ...this.owner, seen: Date.now() });
+  }
+  async take() {
+    if (!await this.store.create(this.key, this.bytes())) {
+      if (!await this.reclaim()) throw new SyncError("locked");
+      if (!await this.store.create(this.key, this.bytes()))
+        throw new SyncError("locked");
+    }
+    await this.noted()?.catch(() => {
+    });
+    this.renew = setInterval(
+      () => void this.noted()?.catch(() => {
+      }),
+      RENEW_MS
+    );
+  }
+  /** The lock this device noted removed, once the note shows its run
+   *  stopped: waited for while it was renewed lately, given up on as soon
+   *  as it is renewed again (that run lives, in another window). */
+  async reclaim() {
+    const noted = parseNote(await this.note?.load());
+    if (!noted || !same(
+      await this.store.get(this.key),
+      encode({ id: noted.id, startedAt: noted.startedAt })
+    ))
+      return false;
+    while (Date.now() - noted.seen <= STALE_MS) {
+      await pause2(Math.min(RENEW_MS, noted.seen + STALE_MS + 1 - Date.now()));
+      checkAbort(this.signal);
+      const now = parseNote(await this.note?.load());
+      if (now?.id !== noted.id || now.seen !== noted.seen) return false;
+    }
+    await this.store.remove(this.key);
+    return true;
+  }
+  /** Throws unless the remote lock is still this run's. */
+  async check() {
+    if (!same(await this.store.get(this.key), this.bytes()))
+      throw new SyncError("lockLost");
+  }
+  /** Removed only while it is still this run's; the note stays when that
+   *  fails, so the next run takes it back. */
+  async release() {
+    clearInterval(this.renew);
+    await this.check();
+    await this.store.remove(this.key);
+    await this.note?.save(null);
+  }
+};
+
+// development/cloud-sync/src/pool.ts
+var Pool = class {
+  constructor(limit, budget) {
+    this.limit = limit;
+    this.budget = budget;
+    __publicField(this, "running", /* @__PURE__ */ new Set());
+    __publicField(this, "failure", null);
+    __publicField(this, "count", 0);
+    __publicField(this, "bytes", 0);
+    __publicField(this, "waiting", []);
+  }
+  check() {
+    if (this.failure) throw this.failure.error;
+  }
+  /** A slot for `size` bytes, if one is free now. */
+  tryTake(size) {
+    const fits = this.count === 0 || this.count < this.limit && this.bytes + size <= this.budget;
+    if (fits) {
+      this.count++;
+      this.bytes += size;
+    }
+    return fits;
+  }
+  /** A slot for `size` bytes, once one is free. */
+  async take(size) {
+    this.check();
+    while (!this.tryTake(size)) {
+      await new Promise((wake) => this.waiting.push(wake));
+      this.check();
+    }
+  }
+  give(size) {
+    this.count--;
+    this.bytes -= size;
+    const waiting = this.waiting;
+    this.waiting = [];
+    for (const wake of waiting) wake();
+  }
+  /** `task` run in a slot taken for `size` bytes, given back when it ends. */
+  run(size, task) {
+    const run = task().catch((error) => {
+      this.failure ?? (this.failure = { error });
+    }).finally(() => {
+      this.running.delete(run);
+      this.give(size);
+    });
+    this.running.add(run);
+  }
+  /** Every task done, or the first failure. */
+  async drain() {
+    await this.settle();
+    this.check();
+  }
+  /** Every started task settled, failed or not: before the lock goes. */
+  async settle() {
+    while (this.running.size) await Promise.race(this.running);
+  }
+};
+
+// development/cloud-sync/src/history.ts
+var HOUR = 36e5;
+var DAY = 24 * HOUR;
+var MAX_VERSIONS = 200;
+var time = (iso) => iso ? Date.parse(iso) : NaN;
+var retiredAt = (v) => time(v.until ?? v.at);
+var emptyHistory = () => ({
+  format: FORMAT,
+  current: /* @__PURE__ */ Object.create(null),
+  versions: /* @__PURE__ */ Object.create(null)
+});
+var checkOrigin = (o) => {
+  if (!o || !Number.isFinite(Date.parse(o.at)) || o.device !== void 0 && (typeof o.device !== "string" || o.device.length > 64))
+    throw new Error();
+};
+function parseHistory(raw) {
+  try {
+    if (raw.length > MAX_HISTORY_SIZE) throw new Error();
+    const h = JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(raw));
+    if (h.format !== FORMAT || !h.current || Array.isArray(h.current) || !h.versions || Array.isArray(h.versions) || h.previous !== void 0 && typeof h.previous !== "string" || h.head !== void 0 && typeof h.head !== "string" || h.keep !== void 0 && (!KEEP_DAYS.includes(h.keep.days) || !Number.isFinite(time(h.keep.at))))
+      throw new Error();
+    for (const [path, o] of Object.entries(h.current)) {
+      if (!inScope(path)) throw new Error();
+      checkOrigin(o);
+    }
+    for (const [path, list] of Object.entries(h.versions)) {
+      if (!inScope(path) || !Array.isArray(list)) throw new Error();
+      for (const v of list) {
+        checkEntry(v);
+        checkOrigin(v);
+        if (v.until !== void 0 && !Number.isFinite(time(v.until)))
+          throw new Error();
+      }
+    }
+    return h;
+  } catch {
+    throw new SyncError("invalidHistory");
+  }
+}
+function retire(history, remote, next, origin) {
+  const current = /* @__PURE__ */ Object.create(null);
+  const versions = /* @__PURE__ */ Object.create(null);
+  for (const [path, list] of Object.entries(history.versions))
+    versions[path] = [...list];
+  const was = (path) => history.current[path] ?? { at: remote.updatedAt || origin.at };
+  for (const [path, entry2] of Object.entries(next.files))
+    current[path] = remote.files[path]?.hash === entry2.hash ? was(path) : origin;
+  for (const [path, entry2] of Object.entries(remote.files)) {
+    if (next.files[path]?.hash === entry2.hash) continue;
+    versions[path] = [
+      { ...entry2, ...was(path), until: origin.at },
+      ...versions[path] ?? []
+    ];
+  }
+  return { ...history, current, versions };
+}
+function thin(versions, now, keepDays, cap = MAX_VERSIONS) {
+  const dropped = [];
+  for (const [path, list] of Object.entries(versions)) {
+    const seen = /* @__PURE__ */ new Set();
+    const kept = [];
+    for (const v of [...list].sort((a, b) => retiredAt(b) - retiredAt(a))) {
+      const at = retiredAt(v);
+      const age = now - at;
+      const bucket = age < DAY ? `h${Math.floor(at / HOUR)}` : `d${Math.floor(at / DAY)}`;
+      const expired = keepDays !== 0 && age > keepDays * DAY;
+      if (expired || seen.has(bucket) || kept.length >= cap) dropped.push(v);
+      else {
+        seen.add(bucket);
+        kept.push(v);
+      }
+    }
+    if (kept.length) versions[path] = kept;
+    else delete versions[path];
+  }
+  return dropped;
+}
+function fit(history, limit = MAX_HISTORY_SIZE) {
+  let size = encode(history).length;
+  if (size <= limit) return [];
+  const all = Object.entries(history.versions).flatMap(([path, list]) => list.map((v) => ({ path, v }))).sort((a, b) => retiredAt(a.v) - retiredAt(b.v));
+  const dropped = [];
+  for (const { path, v } of all) {
+    if (size <= limit) break;
+    size -= encode(v).length + 1;
+    const list = history.versions[path].filter((x) => x !== v);
+    if (list.length) history.versions[path] = list;
+    else {
+      delete history.versions[path];
+      size -= encode(path).length + 3;
+    }
+    dropped.push(v);
+  }
+  if (encode(history).length > limit) throw new SyncError("tooManyFiles");
+  return dropped;
+}
+var blocksOf = (entries, into) => {
+  for (const e of entries) for (const b of e.blocks) into.add(b.hash);
+  return into;
+};
+function unusedBlocks(candidates, next, previous, history) {
+  const used = blocksOf(Object.values(next.files), /* @__PURE__ */ new Set());
+  blocksOf(Object.values(previous.files), used);
+  for (const list of Object.values(history.versions)) blocksOf(list, used);
+  blocksOf(
+    (next.trash ?? []).map((t) => t.entry),
+    used
+  );
+  return [...blocksOf(candidates, /* @__PURE__ */ new Set())].filter((h) => !used.has(h));
+}
+
+// development/cloud-sync/src/publish.ts
+async function publish(p) {
+  const { store, remote, next } = p;
+  const changed = !p.raw || JSON.stringify([next.files, next.trash]) !== JSON.stringify([remote.files, remote.trash ?? []]);
+  if (!changed && !p.cleanupDue && !p.keep.chosen) return false;
+  const stored = await store.get(HISTORY);
+  const before = stored ? parseHistory(stored) : emptyHistory();
+  const skipped = before.head && remote.revision && before.head !== remote.revision && before.previous !== remote.revision ? await store.get(snapshotKey(before.head)) : null;
+  let history = skipped ? retire(before, parseManifest(skipped), remote, { at: remote.updatedAt }) : structuredClone(before);
+  if (changed) history = retire(history, remote, next, p.origin);
+  history.keep = p.keep.chosen || !before.keep ? { days: p.keep.days, at: p.origin.at } : before.keep;
+  const dropped = thin(
+    history.versions,
+    Date.parse(p.origin.at),
+    history.keep.days
+  );
+  dropped.push(...fit(history));
+  const keepMoved = JSON.stringify(history.keep) !== JSON.stringify(before.keep);
+  if (!changed && !skipped && !keepMoved && !dropped.length) {
+    await p.onKeep?.(history.keep);
+    return false;
+  }
+  next.revision = crypto.randomUUID();
+  next.updatedAt = p.origin.at;
+  history.previous = remote.revision || void 0;
+  history.head = next.revision;
+  const document = encode(next);
+  if (document.length > MAX_MANIFEST_SIZE) throw new SyncError("tooManyFiles");
+  parseManifest(document);
+  await store.put(snapshotKey(next.revision), document);
+  await p.ownLock();
+  await store.put(HISTORY, encode(history));
+  await p.ownLock();
+  await store.put(HEAD, document);
+  await p.onKeep?.(history.keep);
+  const committed = await store.get(HEAD);
+  if (!committed || await hash(committed) !== await hash(document))
+    throw new SyncError("integrityError");
+  await clean(p, before.previous, dropped, history);
+  return true;
+}
+async function clean(p, stale, dropped, history) {
+  try {
+    const candidates = [...dropped];
+    const old = stale && stale !== p.remote.revision ? await p.store.get(snapshotKey(stale)) : null;
+    if (old) candidates.push(...Object.values(parseManifest(old).files));
+    const unused = unusedBlocks(candidates, p.next, p.remote, history);
+    if (!old && !unused.length) return;
+    await p.ownLock();
+    if (old) await p.store.remove(snapshotKey(stale));
+    for (let i = 0; i < unused.length; i++) {
+      if (i && i % 50 === 0) await p.ownLock();
+      await p.store.remove(blockKey(unused[i]));
+    }
   } catch {
   }
-  if (!await confirm(at)) return null;
+}
+
+// development/cloud-sync/src/unchanged.ts
+async function unchanged(options, files) {
+  const { local, store, base } = options;
+  if (!base.revision || options.cleanupDue || options.keep.chosen) return null;
+  const parked = base.parked ?? {};
+  const ours = Object.entries(files).filter(
+    ([path, e]) => local.wants(path) && parked[path] !== e.hash
+  );
+  if (ours.length !== Object.keys(base.files).length || ours.some(([path, entry2]) => base.files[path] !== entry2.hash))
+    return null;
+  try {
+    const raw = await store.get(HEAD);
+    const remote = raw && parseManifest(raw);
+    if (!remote || remote.revision !== base.revision) return null;
+    local.limitRemote?.(remote.files);
+    const theirs = Object.entries(remote.files).filter(([p]) => local.wants(p));
+    if (theirs.length !== ours.length || theirs.some(([path, entry2]) => base.files[path] !== entry2.hash))
+      return null;
+  } catch {
+    return null;
+  }
+  return {
+    uploaded: 0,
+    downloaded: 0,
+    removed: 0,
+    moved: 0,
+    conflicts: [],
+    deferred: [],
+    notTrashed: [],
+    unchanged: ours.length
+  };
+}
+
+// development/cloud-sync/src/engine.ts
+var TRANSFERS = /* @__PURE__ */ new Set(["download", "conflict", "upload"]);
+async function download(store, entry2, signal) {
+  const bytes = new Uint8Array(entry2.size);
+  let offset = 0;
+  for (const block of entry2.blocks) {
+    checkAbort(signal);
+    const chunk = await store.get(blockKey(block.hash));
+    if (!chunk || chunk.length !== block.size || await hash(chunk) !== block.hash)
+      throw new SyncError("integrityError");
+    bytes.set(chunk, offset);
+    offset += chunk.length;
+  }
+  if (await hash(bytes) !== entry2.hash) throw new SyncError("integrityError");
+  return bytes;
+}
+async function upload(store, entry2, bytes, known, signal, onStored = () => {
+}) {
+  let offset = 0;
+  for (const block of entry2.blocks) {
+    checkAbort(signal);
+    let stored = known.get(block.hash);
+    if (!stored) {
+      const hashed = block.hash;
+      stored = putBlock(
+        store,
+        hashed,
+        bytes.subarray(offset, offset + block.size)
+      ).then(() => onStored(hashed));
+      known.set(block.hash, stored);
+    }
+    await stored;
+    offset += block.size;
+  }
+}
+async function putBlock(store, hashed, bytes) {
+  await store.put(blockKey(hashed), bytes);
+}
+async function synchronize(options) {
+  const { local, store, signal } = options;
+  const progress = options.progress ?? (() => {
+  });
   checkAbort(signal);
-  const current = await store.get(LOCK);
-  if (!current || new TextDecoder().decode(raw) !== new TextDecoder().decode(current))
-    throw new SyncError("lockLost");
-  await store.remove(LOCK);
-  return "unlocked";
+  await local.check();
+  progress("scanning", 0, 0);
+  const files = await local.scan();
+  checkScanned(files, options.base, local);
+  checkAbort(signal);
+  const idle = await unchanged(options, files);
+  if (idle) return idle;
+  checkAbort(signal);
+  progress("locking", 0, 0);
+  const lock = new RemoteLock(store, options.lockNote, signal);
+  await lock.take();
+  const ownLock = () => lock.check();
+  let completed = false;
+  let blocks2;
+  const pool = new Pool(options.parallel ?? 4, TRANSFER_BYTES);
+  const fetching = /* @__PURE__ */ new Map();
+  try {
+    await ownLock();
+    const raw = await store.get(HEAD);
+    const remote = raw ? parseManifest(raw) : {
+      format: FORMAT,
+      revision: "",
+      updatedAt: "",
+      files: /* @__PURE__ */ Object.create(null)
+    };
+    local.limitRemote?.(remote.files);
+    for (const path in files) if (!local.wants(path)) delete files[path];
+    if (!raw && (Object.keys(options.base.files).length || Object.keys(options.base.parked ?? {}).length))
+      throw new SyncError("remoteMissing");
+    const now = new Date(store.now?.() ?? Date.now());
+    const cutoff = now.getTime() - TRASH_DAYS * 864e5;
+    const next = {
+      ...remote,
+      files: { ...remote.files },
+      trash: (remote.trash ?? []).filter(
+        (t) => Date.parse(t.deletedAt) > cutoff
+      )
+    };
+    const ours = (from) => Object.fromEntries(
+      Object.entries(from).filter(([path]) => local.wants(path))
+    );
+    const lastSynced = { ...options.base.parked, ...options.base.files };
+    const base = {
+      format: FORMAT,
+      files: Object.fromEntries(
+        Object.entries(lastSynced).filter(
+          ([path]) => local.wants(path) && (path in options.base.files || path in files)
+        )
+      )
+    };
+    const parked = Object.fromEntries(
+      Object.entries(lastSynced).filter(([path]) => !local.wants(path))
+    );
+    if (Object.keys(parked).length) base.parked = parked;
+    const known = /* @__PURE__ */ new Map();
+    for (const entry2 of Object.values(remote.files))
+      for (const block of entry2.blocks)
+        known.set(block.hash, Promise.resolve());
+    blocks2 = new PendingBlocks(
+      store,
+      await resume(store, remote.revision, options.pending),
+      options.pending
+    );
+    for (const hashed of blocks2.hashes) known.set(hashed, Promise.resolve());
+    let begun;
+    const result = {
+      uploaded: 0,
+      downloaded: 0,
+      removed: 0,
+      moved: 0,
+      conflicts: [],
+      deferred: [],
+      notTrashed: [],
+      unchanged: 0
+    };
+    const ourBase = { ...base.files };
+    const actions = plan(files, ours(remote.files), ourBase);
+    checkDeletions(
+      actions,
+      files,
+      remote.files,
+      ourBase,
+      options.allowDeletions
+    );
+    const names = new Map(
+      Object.keys(remote.files).map((p) => [
+        p.normalize("NFC").toLowerCase(),
+        p
+      ])
+    );
+    for (const a of actions) {
+      const folded = a.path.normalize("NFC").toLowerCase();
+      if (names.has(folded) && names.get(folded) !== a.path)
+        throw new SyncError("caseCollision");
+      names.set(folded, a.path);
+    }
+    const keepRemote = async (path, entry2, bytes) => {
+      const candidate = conflictPath(path, entry2.hash);
+      let target = candidate;
+      for (let attempt = 0; attempt < 4; attempt++) {
+        const existing = await local.read(target);
+        const remoteExisting = next.files[target];
+        const collision = names.get(target.normalize("NFC").toLowerCase());
+        if ((!collision || collision === target) && (!remoteExisting || remoteExisting.hash === entry2.hash) && (existing ? await hash(existing) === entry2.hash : await local.apply(target, bytes, null) === true)) {
+          next.files[target] = entry2;
+          base.files[target] = entry2.hash;
+          names.set(target.normalize("NFC").toLowerCase(), target);
+          result.conflicts.push(target);
+          return;
+        }
+        const dot = candidate.lastIndexOf(".");
+        target = `${candidate.slice(0, dot)}-${crypto.randomUUID()}${candidate.slice(dot)}`;
+      }
+      throw new SyncError("localChanged");
+    };
+    const done = /* @__PURE__ */ new Set();
+    for (const [to, from] of moves(actions, files, remote.files, ourBase)) {
+      checkAbort(signal);
+      await local.check();
+      if (!await local.move(from, to, files[from].hash)) continue;
+      delete base.files[from];
+      base.files[to] = files[from].hash;
+      done.add(from).add(to);
+      result.moved++;
+    }
+    let ahead = 0;
+    const fetchAhead = (from) => {
+      for (ahead = Math.max(ahead, from); ahead < actions.length; ahead++) {
+        const { path, kind } = actions[ahead];
+        if (done.has(path) || !TRANSFERS.has(kind)) continue;
+        if (kind !== "download" || files[path]) return;
+        if (!pool.tryTake(remote.files[path].size)) return;
+        const bytes = download(store, remote.files[path], signal);
+        bytes.catch(() => {
+        });
+        fetching.set(path, bytes);
+      }
+    };
+    const fetched = async (path, entry2) => {
+      let bytes = fetching.get(path);
+      if (!bytes) {
+        await pool.take(entry2.size);
+        bytes = download(store, entry2, signal);
+        fetching.set(path, bytes);
+      }
+      try {
+        return await bytes;
+      } finally {
+        fetching.delete(path);
+        pool.give(entry2.size);
+      }
+    };
+    let reached = 0, sending = 0;
+    const report = () => progress("transferring", reached - sending, actions.length);
+    for (let i = 0; i < actions.length; i++) {
+      fetchAhead(i);
+      checkAbort(signal);
+      await local.check();
+      const { path, kind } = actions[i];
+      reached = i;
+      report();
+      const l = files[path], r = remote.files[path];
+      if (done.has(path)) continue;
+      if (kind === "equal") {
+        base.files[path] = l.hash;
+        result.unchanged++;
+        continue;
+      }
+      if (kind === "forget") {
+        delete base.files[path];
+        continue;
+      }
+      if (kind === "deleteRemote") {
+        delete next.files[path];
+        delete base.files[path];
+        result.removed++;
+        continue;
+      }
+      if (kind === "deleteLocal") {
+        const removed = await local.remove(path, l.hash);
+        if (removed === true) {
+          delete base.files[path];
+          result.removed++;
+        } else if (removed === "refused") result.notTrashed.push(path);
+        else result.deferred.push(path);
+        continue;
+      }
+      if (kind === "download" || kind === "conflict") {
+        const bytes = await fetched(path, r);
+        checkAbort(signal);
+        const applied = kind === "download" && await local.apply(path, bytes, l?.hash ?? null);
+        if (applied === "deferred") {
+          result.deferred.push(path);
+          continue;
+        }
+        if (applied === true) {
+          base.files[path] = r.hash;
+          result.downloaded++;
+          continue;
+        }
+        if (applied === false && kind === "download" && l) {
+          const gone = await local.remove(path, l.hash);
+          if (gone === "deferred" || gone === "refused") {
+            result[gone === "refused" ? "notTrashed" : "deferred"].push(path);
+            continue;
+          }
+          const placed = gone && await local.apply(path, bytes, null);
+          if (placed === true) {
+            base.files[path] = r.hash;
+            result.downloaded++;
+            continue;
+          }
+          if (gone || isObsidianSetting(path)) {
+            result.deferred.push(path);
+            continue;
+          }
+        }
+        await keepRemote(path, r, bytes);
+        if (kind === "download" && !l) {
+          result.deferred.push(path);
+          continue;
+        }
+      }
+      if (!l) {
+        result.deferred.push(path);
+        continue;
+      }
+      await pool.take(l.size);
+      const current = await local.read(path);
+      if (!current || await hash(current) !== l.hash) {
+        pool.give(l.size);
+        result.deferred.push(path);
+        continue;
+      }
+      sending++;
+      pool.run(l.size, async () => {
+        try {
+          await (begun ?? (begun = blocks2.begin()));
+          await upload(
+            store,
+            l,
+            current,
+            known,
+            signal,
+            (hashed) => blocks2.stored(hashed)
+          );
+          next.files[path] = l;
+          base.files[path] = l.hash;
+          result.uploaded++;
+        } finally {
+          sending--;
+          report();
+        }
+      });
+    }
+    reached = actions.length;
+    await pool.drain();
+    checkAbort(signal);
+    await local.check();
+    await ownLock();
+    progress("publishing", actions.length, actions.length);
+    next.trash = next.trash.slice(-MAX_TRASH);
+    await publish({
+      store,
+      raw,
+      remote,
+      next,
+      origin: {
+        at: new Date(store.now?.() ?? Date.now()).toISOString(),
+        device: options.device
+      },
+      keep: options.keep,
+      onKeep: options.onKeep,
+      cleanupDue: options.cleanupDue ?? false,
+      ownLock
+    });
+    await blocks2.done();
+    if (!result.deferred.length && !result.notTrashed.length && next.revision)
+      base.revision = next.revision;
+    await options.saveBase(base);
+    completed = true;
+    return result;
+  } finally {
+    await Promise.allSettled([pool.settle(), ...fetching.values()]);
+    if (!completed) await blocks2?.save();
+    try {
+      await lock.release();
+    } catch {
+      if (completed) throw new SyncError("unlockFailed");
+    }
+  }
 }
 
 // development/cloud-sync/src/history-host.ts
@@ -3025,7 +3527,15 @@ function registerHistory(api, source) {
       versions: async (path) => {
         const rel = await relOf(path);
         if (!rel) return [];
-        const { history } = await read((await source.remote()).store);
+        let store;
+        try {
+          store = (await source.remote()).store;
+        } catch (e) {
+          if (e instanceof SyncError && e.code === "historyPlain")
+            return [];
+          throw e;
+        }
+        const { history } = await read(store);
         return (history.versions[rel] ?? []).map((v) => ({
           id: v.hash,
           at: v.until ?? v.at,
@@ -3059,6 +3569,442 @@ function registerHistory(api, source) {
   ];
 }
 
+// development/cloud-sync/src/plain-state.ts
+var emptyPlainBase = () => ({
+  format: PLAIN_FORMAT,
+  files: /* @__PURE__ */ Object.create(null)
+});
+var isKnown = (k) => !!k && typeof k.hash === "string" && /^[a-f0-9]{64}$/.test(k.hash) && typeof k.tag === "string" && k.tag.length <= 512;
+function knownMap(value) {
+  if (!value || typeof value !== "object" || Array.isArray(value))
+    throw new Error();
+  const out = /* @__PURE__ */ Object.create(null);
+  for (const [path, k] of Object.entries(value)) {
+    if (!inScope(path) || !isKnown(k)) throw new Error();
+    out[path] = { hash: k.hash, tag: k.tag };
+  }
+  return out;
+}
+function parsePlainBase(raw) {
+  if (raw == null) return emptyPlainBase();
+  try {
+    const b = raw;
+    if (b.format !== PLAIN_FORMAT) throw new Error();
+    const base = { format: PLAIN_FORMAT, files: knownMap(b.files) };
+    if (b.parked) base.parked = knownMap(b.parked);
+    return base;
+  } catch {
+    throw new SyncError("invalidBase");
+  }
+}
+function parsePlainState(raw) {
+  if (!raw || raw.length > MAX_MANIFEST_SIZE) return null;
+  try {
+    const value = JSON.parse(new TextDecoder().decode(raw));
+    if (value?.format !== PLAIN_FORMAT) return null;
+    return { format: PLAIN_FORMAT, files: knownMap(value.files) };
+  } catch {
+    return null;
+  }
+}
+var encodeState = (state) => encode(state);
+
+// development/cloud-sync/src/plain-sync.ts
+var entry = (hashed, size) => ({
+  hash: hashed,
+  size,
+  blocks: []
+});
+var parentOf = (path) => path.slice(0, Math.max(0, path.lastIndexOf("/")));
+async function syncPlain(o) {
+  const { local, remote, signal } = o;
+  const progress = o.progress ?? (() => {
+  });
+  checkAbort(signal);
+  await local.check();
+  progress("scanning", 0, 0);
+  const files = await local.scan();
+  const lastSynced = { ...o.base.parked, ...o.base.files };
+  checkScanned(files, { format: FORMAT, files: hashes(o.base.files) }, local);
+  checkAbort(signal);
+  const look = await survey(o, files, lastSynced, {});
+  if (Object.keys(lastSynced).length && !look.unknown.size && Object.keys(look.base).length === Object.keys(o.base.files).length && look.actions.every((a) => a.kind === "equal"))
+    return {
+      uploaded: 0,
+      downloaded: 0,
+      removed: 0,
+      moved: 0,
+      conflicts: [],
+      deferred: [],
+      notTrashed: [],
+      unchanged: look.actions.length
+    };
+  checkAbort(signal);
+  progress("locking", 0, 0);
+  const lock = new RemoteLock(remote, o.lockNote, signal, PLAIN_LOCK);
+  await lock.take();
+  let completed = false;
+  const pool = new Pool(o.parallel ?? 4, TRANSFER_BYTES);
+  try {
+    const rawState = await remote.get(PLAIN_STATE);
+    if (!rawState) {
+      if (Object.keys(lastSynced).length) throw new SyncError("remoteMissing");
+      if (await remote.has(HEAD) || await remote.has(ENCRYPTED_HEAD))
+        throw new SyncError("remoteHoldsChunks");
+    }
+    const state = parsePlainState(rawState)?.files ?? {};
+    const { listing, stats, base, parked, unknown, remoteFiles, actions } = await survey(o, files, lastSynced, state);
+    const result = {
+      uploaded: 0,
+      downloaded: 0,
+      removed: 0,
+      moved: 0,
+      conflicts: [],
+      deferred: [],
+      notTrashed: [],
+      unchanged: 0
+    };
+    const next = { ...base };
+    const deleted = /* @__PURE__ */ new Set();
+    const record = (path, hashed, tag) => {
+      next[path] = { hash: hashed, tag };
+    };
+    const done = /* @__PURE__ */ new Set();
+    const gone = /* @__PURE__ */ new Map();
+    for (const a of actions)
+      if (a.kind === "deleteRemote") gone.set(remoteFiles[a.path].hash, a.path);
+    for (const a of actions) {
+      const from = files[a.path] && gone.get(files[a.path].hash);
+      if (a.kind !== "upload" || !from || stats.has(a.path) || base[a.path])
+        continue;
+      checkAbort(signal);
+      if (!await remote.rename(from, a.path)) continue;
+      gone.delete(files[a.path].hash);
+      const stat = await remote.stat(a.path);
+      record(a.path, files[a.path].hash, stat?.tag ?? "");
+      delete next[from];
+      deleted.add(from);
+      done.add(from).add(a.path);
+      result.moved++;
+    }
+    const upload2 = async (path) => {
+      const l = files[path];
+      const current = await local.read(path);
+      if (!current || await hash(current) !== l.hash) {
+        result.deferred.push(path);
+        return;
+      }
+      const stat = await remote.write(path, current);
+      record(path, l.hash, stat?.tag ?? "");
+      result.uploaded++;
+    };
+    const keepRemote = async (path, hashed, bytes) => {
+      const candidate = conflictPath(path, hashed);
+      let target = candidate;
+      for (let attempt = 0; attempt < 4; attempt++) {
+        const existing = await local.read(target);
+        const there = stats.get(target);
+        if ((!there || next[target]?.hash === hashed) && (existing ? await hash(existing) === hashed : await local.apply(target, bytes, null) === true)) {
+          const stat = await remote.write(target, bytes);
+          record(target, hashed, stat?.tag ?? "");
+          result.conflicts.push(target);
+          return;
+        }
+        const dot = candidate.lastIndexOf(".");
+        target = `${candidate.slice(0, dot)}-${crypto.randomUUID()}${candidate.slice(dot)}`;
+      }
+      throw new SyncError("localChanged");
+    };
+    const fetchAndApply = async (path, planned) => {
+      const l = files[path];
+      const got = await remote.read(path);
+      if (!got) {
+        result.deferred.push(path);
+        return;
+      }
+      const hashed = await hash(got.bytes);
+      const tag = got.tag || stats.get(path).tag;
+      const kind = unknown.has(path) ? decide(path, l?.hash, hashed, base[path]?.hash) : planned;
+      if (kind === "equal") {
+        record(path, hashed, tag);
+        result.unchanged++;
+        return;
+      }
+      if (kind === "upload") return upload2(path);
+      if (kind === "download") {
+        const applied = await local.apply(path, got.bytes, l?.hash ?? null);
+        if (applied === "deferred") {
+          result.deferred.push(path);
+          return;
+        }
+        if (applied === true) {
+          record(path, hashed, tag);
+          result.downloaded++;
+          return;
+        }
+        if (l) {
+          const trashed = await local.remove(path, l.hash);
+          if (trashed === "deferred" || trashed === "refused") {
+            result[trashed === "refused" ? "notTrashed" : "deferred"].push(
+              path
+            );
+            return;
+          }
+          if (trashed && await local.apply(path, got.bytes, null) === true) {
+            record(path, hashed, tag);
+            result.downloaded++;
+            return;
+          }
+          if (trashed || isObsidianSetting(path)) {
+            result.deferred.push(path);
+            return;
+          }
+        }
+      }
+      await keepRemote(path, hashed, got.bytes);
+      if (!l) result.deferred.push(path);
+      else await upload2(path);
+    };
+    let finished = 0;
+    const report = () => progress("transferring", finished, actions.length);
+    for (const { path, kind } of actions) {
+      checkAbort(signal);
+      await local.check();
+      report();
+      if (done.has(path)) {
+        finished++;
+        continue;
+      }
+      const l = files[path];
+      if (kind === "equal") {
+        record(path, l.hash, stats.get(path).tag);
+        result.unchanged++;
+      } else if (kind === "forget") delete next[path];
+      else if (kind === "deleteRemote") {
+        await remote.remove(path);
+        delete next[path];
+        deleted.add(path);
+        result.removed++;
+      } else if (kind === "deleteLocal") {
+        const removed = await local.remove(path, l.hash);
+        if (removed === true) {
+          delete next[path];
+          result.removed++;
+        } else if (removed === "refused") result.notTrashed.push(path);
+        else result.deferred.push(path);
+      } else {
+        const size = kind === "upload" ? l.size : stats.get(path).size;
+        await pool.take(size);
+        pool.run(size, async () => {
+          try {
+            if (kind === "upload") await upload2(path);
+            else await fetchAndApply(path, kind);
+          } finally {
+            finished++;
+            report();
+          }
+        });
+        continue;
+      }
+      finished++;
+    }
+    await pool.drain();
+    checkAbort(signal);
+    await local.check();
+    progress("publishing", actions.length, actions.length);
+    const added = Object.keys(next).filter((p) => !listing.files.has(p));
+    await removeEmptied(remote, listing.entries, deleted, added);
+    const nextState = {};
+    for (const [path, stat] of listing.files) {
+      const known = state[path];
+      if (known && stat.tag && known.tag === stat.tag) nextState[path] = known;
+    }
+    for (const path of Object.keys(next))
+      if (next[path].tag) nextState[path] = next[path];
+    for (const path of deleted) delete nextState[path];
+    if (!rawState || JSON.stringify(sorted(nextState)) !== JSON.stringify(sorted(state))) {
+      await lock.check();
+      await remote.put(
+        PLAIN_STATE,
+        encodeState({ format: PLAIN_FORMAT, files: sorted(nextState) })
+      );
+    }
+    const saved = { format: PLAIN_FORMAT, files: next };
+    if (Object.keys(parked).length) saved.parked = parked;
+    await o.saveBase(saved);
+    completed = true;
+    return result;
+  } finally {
+    await pool.settle();
+    try {
+      await lock.release();
+    } catch {
+      if (completed) throw new SyncError("unlockFailed");
+    }
+  }
+}
+async function survey(o, files, lastSynced, state) {
+  const { local, remote, signal } = o;
+  const listing = await remote.list(
+    (dir) => local.enters?.(dir) ?? descend(dir),
+    signal
+  );
+  const sizes = {};
+  for (const [path, stat] of listing.files)
+    if (inScope(path)) sizes[path] = entry("", stat.size);
+  local.limitRemote?.(sizes);
+  for (const path in files) if (!local.wants(path)) delete files[path];
+  const stats = new Map(
+    [...listing.files].filter(([p]) => inScope(p) && local.wants(p))
+  );
+  const base = {};
+  const parked = {};
+  for (const [path, known] of Object.entries(lastSynced)) {
+    if (!local.wants(path)) parked[path] = known;
+    else if (path in o.base.files || path in files) base[path] = known;
+  }
+  const unknown = /* @__PURE__ */ new Set();
+  const remoteFiles = {};
+  for (const [path, stat] of stats) {
+    const seen = [base[path], state[path]].find(
+      (k) => k && stat.tag && k.tag === stat.tag
+    );
+    if (!seen) unknown.add(path);
+    remoteFiles[path] = entry(seen?.hash ?? `?${stat.tag}`, stat.size);
+  }
+  const baseHashes = hashes(base);
+  const actions = plan(files, remoteFiles, baseHashes);
+  checkDeletions(actions, files, remoteFiles, baseHashes, o.allowDeletions);
+  checkCase(actions, [...listing.files.keys()]);
+  return { listing, stats, base, parked, unknown, remoteFiles, actions };
+}
+function hashes(known) {
+  return Object.fromEntries(Object.entries(known).map(([p, k]) => [p, k.hash]));
+}
+function sorted(record) {
+  return Object.fromEntries(
+    Object.entries(record).sort(([a], [b]) => a < b ? -1 : 1)
+  );
+}
+function checkCase(actions, remotePaths) {
+  const names = new Map(
+    remotePaths.map((p) => [p.normalize("NFC").toLowerCase(), p])
+  );
+  for (const a of actions) {
+    const folded = a.path.normalize("NFC").toLowerCase();
+    if (names.has(folded) && names.get(folded) !== a.path)
+      throw new SyncError("caseCollision");
+    names.set(folded, a.path);
+  }
+}
+async function removeEmptied(remote, entries, deleted, added) {
+  const count = new Map(entries);
+  const change = (dir, by) => {
+    if (count.has(dir)) count.set(dir, count.get(dir) + by);
+  };
+  for (const path of added) {
+    let dir = parentOf(path);
+    while (dir && !count.has(dir)) dir = parentOf(dir);
+    change(dir, 1);
+  }
+  for (const path of deleted) change(parentOf(path), -1);
+  const dirs = [...count.keys()].filter(Boolean).sort((a, b) => b.split("/").length - a.split("/").length);
+  for (const dir of dirs) {
+    if (count.get(dir) > 0 || !entries.get(dir)) continue;
+    try {
+      await remote.removeFolder(dir);
+      change(parentOf(dir), -1);
+    } catch {
+    }
+  }
+}
+
+// development/cloud-sync/src/run.ts
+function runPlain(run, remote) {
+  const storage = run.ctx.storage.global;
+  return (async () => syncPlain({
+    local: run.workspace,
+    remote,
+    base: parsePlainBase(await storage.get(run.key)),
+    saveBase: (next) => storage.set(run.key, next),
+    signal: run.signal,
+    progress: run.progress,
+    parallel: run.config.parallel,
+    lockNote: lockNoteIn(storage, run.key),
+    allowDeletions: run.allowDeletions
+  }))();
+}
+async function runChunks(run, opened, restore) {
+  const { ctx, config, root, key } = run;
+  const storage = ctx.storage.global;
+  const base = parseBase(await storage.get(key));
+  if (restore) await restoreInto(run.workspace, opened, restore);
+  const cleaned = `cleaned:${key}`;
+  const cleanupDue = Date.now() - Number(await storage.get(cleaned) ?? 0) > 864e5;
+  const result = await synchronize({
+    store: opened,
+    local: run.workspace,
+    keep: { days: config.keepDays, chosen: config.keepPending === true },
+    // The folder's setting, once published, is this device's too.
+    onKeep: async (keep) => {
+      if (keep.days === config.keepDays && !config.keepPending) return;
+      if (await run.settings.adoptKeep(root, keep, config.keepDays))
+        run.adoptedKeep(keep.days);
+    },
+    device: run.device,
+    cleanupDue,
+    parallel: config.parallel,
+    base,
+    signal: run.signal,
+    saveBase: (next) => storage.set(key, next),
+    pending: pendingIn(storage, key),
+    lockNote: lockNoteIn(storage, key),
+    allowDeletions: run.allowDeletions,
+    progress: run.progress
+  });
+  if (cleanupDue) await storage.set(cleaned, Date.now());
+  return result;
+}
+
+// development/cloud-sync/src/connection.ts
+async function testDraft(config, credentials, fetch2, signal) {
+  const store = new RemoteStore(config, credentials, fetch2);
+  if (config.layout === "plain") {
+    if (!await store.has(PLAIN_STATE) && (await store.has(HEAD) || await store.has(ENCRYPTED_HEAD)))
+      throw new SyncError("remoteHoldsChunks");
+    await testConnection(new PlainStore(store), `${PLAIN_DIR}/probes`);
+    return;
+  }
+  await testConnection(
+    config.encrypt ? await openEncryptedStore(store, credentials.syncPassword ?? "", {
+      signal
+    }) : await openPlainStore(store)
+  );
+}
+async function recoverLock(store, {
+  language,
+  confirm,
+  signal,
+  key = LOCK
+}) {
+  const raw = await store.get(key);
+  if (!raw) return "noLock";
+  let at = "\u2014";
+  try {
+    const parsed = JSON.parse(new TextDecoder().decode(raw));
+    if (typeof parsed.startedAt === "string" && Number.isFinite(Date.parse(parsed.startedAt)))
+      at = new Date(parsed.startedAt).toLocaleString(language);
+  } catch {
+  }
+  if (!await confirm(at)) return null;
+  checkAbort(signal);
+  const current = await store.get(key);
+  if (!current || new TextDecoder().decode(raw) !== new TextDecoder().decode(current))
+    throw new SyncError("lockLost");
+  await store.remove(key);
+  return "unlocked";
+}
+
 // development/cloud-sync/src/host.ts
 var Controller = class {
   constructor(ctx, api) {
@@ -3079,6 +4025,11 @@ var Controller = class {
     __publicField(this, "abort");
     /** The latest run's workspace; its own trash and rename events arrive late. */
     __publicField(this, "workspace");
+    /** This session's requests, while the person has the log on. */
+    __publicField(this, "log", new RequestLog());
+    /** A service said it is busy (503) and the sync gave up: automatic
+     *  syncs wait till then, so they don't keep it busy. */
+    __publicField(this, "busyUntil", 0);
     __publicField(this, "disposed", false);
     __publicField(this, "state", {
       root: null,
@@ -3100,6 +4051,7 @@ var Controller = class {
     void view.postMessage(message).catch(() => this.views.delete(view));
   }
   broadcast() {
+    this.state.requestLog = { on: this.log.on, size: this.log.size };
     for (const view of this.views)
       this.send(view, { type: "state", ...this.state });
     this.bar?.show();
@@ -3116,11 +4068,17 @@ var Controller = class {
       this.message("pausedAway");
     else this.message(e.code, true, ...e.args);
     this.ctx.log.warn(e.code);
+    if (e.code === "serviceBusy" || e.code === "rateLimited")
+      this.busyUntil = Date.now() + BUSY_PAUSE_MS;
     return e.code;
   }
   /** A sync; one stopped before deleting many files from the cloud asks
    *  the person, and runs again with what they agreed to. */
   async sync(byHand = true, allowDeletions = 0) {
+    if (!byHand && Date.now() < this.busyUntil) {
+      this.pacer.finished();
+      return "serviceBusy";
+    }
     const code = await this.operation(
       "sync",
       void 0,
@@ -3193,6 +4151,22 @@ var Controller = class {
       } : null
     );
   }
+  /** On or off on this device, kept between sessions; off empties it. */
+  async setRequestLog(on) {
+    this.log.on = on;
+    if (!on) this.log.clear();
+    await this.ctx.storage.global.set("requestLog", on);
+    this.state.requestLog = { on, size: this.log.size };
+    this.broadcast();
+  }
+  requestLogText() {
+    const c = this.state.config;
+    return this.log.text([
+      `Textus Cloud Sync ${this.ctx.plugin.version ?? ""} request log`,
+      `Textus ${this.api.env.appVersion ?? "?"} \xB7 ${this.api.env.platform}`,
+      `service: ${c.provider} \xB7 layout: ${c.layout} \xB7 encrypted: ${c.encrypt} \xB7 transfers: ${c.parallel}`
+    ]);
+  }
   async store() {
     const root = await this.api.files.root();
     if (!root) throw new SyncError("noFolder");
@@ -3201,7 +4175,13 @@ var Controller = class {
     if (blocked) throw new SyncError(blocked);
     const config = await this.settings.load(root);
     const credentials = await this.settings.credentials(root, config);
-    const store = new RemoteStore(config, credentials, this.api.net.fetch);
+    const store = new RemoteStore(
+      config,
+      credentials,
+      this.api.net.fetch,
+      void 0,
+      { log: this.log }
+    );
     store.onWait = (seconds) => this.message("waiting", false, Math.ceil(seconds));
     return { root, config, store };
   }
@@ -3212,6 +4192,14 @@ var Controller = class {
     if (pin != null && (typeof pin !== "string" || !/^[a-f0-9]{64}$/.test(pin)))
       throw new SyncError("invalidBase");
     let opened;
+    if (config.layout === "plain") {
+      const plain = new PlainStore(store);
+      if (test || !this.tested.has(key))
+        await testConnection(plain, `${PLAIN_DIR}/probes`);
+      this.tested.add(key);
+      checkAbort(this.abort?.signal);
+      return { key, opened: plain, plain };
+    }
     if (config.encrypt) {
       if (!quiet) this.message("unlockingEncryption");
       const encrypted = await openEncryptedStore(
@@ -3228,7 +4216,7 @@ var Controller = class {
     if (test || !this.tested.has(key)) await testConnection(opened);
     this.tested.add(key);
     checkAbort(this.abort?.signal);
-    return { key, opened };
+    return { key, opened, plain: void 0 };
   }
   get phone() {
     return this.settings.device.phone;
@@ -3236,6 +4224,7 @@ var Controller = class {
   /** The remote folder as the history page reads it. */
   async remote() {
     const { root, config, store } = await this.store();
+    if (config.layout === "plain") throw new SyncError("historyPlain");
     return {
       root,
       store: (await this.open(root, config, store, { quiet: true })).opened
@@ -3275,19 +4264,19 @@ var Controller = class {
             danger: true,
             okLabel: this.t("unlock")
           }),
-          signal: this.abort?.signal
+          signal: this.abort?.signal,
+          key: config.layout === "plain" ? PLAIN_LOCK : void 0
         });
         if (said) this.message(said);
         return null;
       }
-      const { key, opened } = await this.open(root, config, store, {
+      const { key, opened, plain } = await this.open(root, config, store, {
         test: kind === "test"
       });
       if (kind === "test") {
         this.message("tested");
         return null;
       }
-      const base = parseBase(await this.ctx.storage.global.get(key));
       this.pacer.started();
       const gitignore = config.gitignore ? await readGitignore(this.api.files, root) : "";
       this.workspace = new Workspace(
@@ -3298,46 +4287,33 @@ var Controller = class {
         scopeOf(config, gitignore),
         config.maxFileMiB * 1024 * 1024
       );
-      if (restore) await restoreInto(this.workspace, opened, restore);
-      const cleaned = `cleaned:${key}`;
-      const cleanupDue = Date.now() - Number(await this.ctx.storage.global.get(cleaned) ?? 0) > 864e5;
-      const result = await synchronize({
-        store: opened,
-        local: this.workspace,
-        keep: { days: config.keepDays, chosen: config.keepPending === true },
-        // The folder's setting, once published, is this device's too.
-        onKeep: async (keep) => {
-          if (keep.days === config.keepDays && !config.keepPending) return;
-          const adopted = await this.settings.adoptKeep(
-            root,
-            keep,
-            config.keepDays
-          );
-          if (adopted && this.state.root === root)
-            this.state.config = {
-              ...this.state.config,
-              keepDays: keep.days,
-              keepPending: false
-            };
-        },
-        device: await deviceName(this.ctx, this.api),
-        cleanupDue,
-        parallel: config.parallel,
-        base,
+      const run = {
+        ctx: this.ctx,
+        settings: this.settings,
+        root,
+        config,
+        key,
+        workspace: this.workspace,
         signal: this.abort.signal,
-        saveBase: (next) => this.ctx.storage.global.set(key, next),
-        pending: pendingIn(this.ctx.storage.global, key),
-        lockNote: lockNoteIn(this.ctx.storage.global, key),
+        device: await deviceName(this.ctx, this.api),
         allowDeletions,
         progress: fewPerSecond((phase, current, total) => {
           this.state.progress = total ? current / total : null;
           this.message(phase, false, current, total);
-        })
-      });
+        }),
+        adoptedKeep: (days) => {
+          if (this.state.root === root)
+            this.state.config = {
+              ...this.state.config,
+              keepDays: days,
+              keepPending: false
+            };
+        }
+      };
+      const result = plain ? await runPlain(run, plain) : await runChunks(run, opened, restore);
       result.tooLarge = [...this.workspace.large].sort();
       const at = (/* @__PURE__ */ new Date()).toISOString();
       await this.ctx.storage.global.set(`last:${key}`, { at, result });
-      if (cleanupDue) await this.ctx.storage.global.set(cleaned, Date.now());
       if (await this.api.files.root() !== root) {
         await this.refresh();
         return null;
@@ -3427,6 +4403,7 @@ var Controller = class {
       this.t,
       () => this.disposed || this.settings.device.phone ? null : this.state
     );
+    this.log.on = await ctx.storage.global.get("requestLog") === true;
     await this.refresh();
     this.lifecycle?.opened();
   }
@@ -3437,6 +4414,7 @@ var Controller = class {
     this.bar?.stop();
   }
 };
+var BUSY_PAUSE_MS = 5 * 6e4;
 var controller;
 function activate(ctx) {
   controller = new Controller(ctx, textus);

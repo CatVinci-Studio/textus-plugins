@@ -23,6 +23,25 @@ typechecks this plugin and its tests, verifies that the committed runtime
 matches an in-memory rebuild, and runs the repository's unit tests, including
 Cloud Sync's encryption, transport, synchronization and local-file tests.
 
+Where things live in `src/`:
+
+- `http.ts` sends every request: signing, the per-provider pace from
+  `config.ts` (`providers[p].pace`: Nutstore one at a time, 200 ms apart,
+  a minute's wait on 503), `serviceBusy`/`rateLimited`, and notes for the
+  request log (`request-log.ts`, path shapes only).
+- `transport.ts` is the object store over it (`RemoteStore`: get, put,
+  create-if-absent, remove) used by Textus format; `plain-remote.ts`
+  (`PlainStore`) lists, writes and moves files as they are, with
+  `listing.ts` parsing PROPFIND and ListObjectsV2 without a DOM.
+- Textus format: `encrypted-store.ts`, `plain-store.ts`, `engine.ts`,
+  `history*.ts`. Plain files: `plain-sync.ts` and `plain-state.ts`, sharing
+  `planner.ts`'s `decide` and `lock.ts`. `run.ts` picks one per connection;
+  `host.ts` schedules syncs.
+- `dav-fixture.ts` is a WebDAV server with Nutstore's limits (8 requests a
+  second, then 503 `BlockedTemporarily` for a minute; 600 per half hour;
+  750-entry pages) on a virtual clock; `nutstore.test.ts` runs both formats
+  against it, and reproduces 0.11's 503 with 0.11's pace.
+
 `npm run build` does no compilation: the standard catalog builder packages
 the committed plugin files, publishes its screenshot metadata and marks it
 official through `publisher: catvinci`. No separate community listing or

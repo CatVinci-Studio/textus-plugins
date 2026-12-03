@@ -179,7 +179,16 @@ export function registerHistory(api: Textus.Api, source: Source) {
           versions: async (path) => {
             const rel = await relOf(path);
             if (!rel) return [];
-            const { history } = await read((await source.remote()).store);
+            let store: ObjectStore;
+            try {
+              store = (await source.remote()).store;
+            } catch (e) {
+              // A plain folder keeps no versions here: none to offer.
+              if (e instanceof SyncError && e.code === "historyPlain")
+                return [];
+              throw e;
+            }
+            const { history } = await read(store);
             return (history.versions[rel] ?? []).map((v) => ({
               id: v.hash,
               at: v.until ?? v.at,

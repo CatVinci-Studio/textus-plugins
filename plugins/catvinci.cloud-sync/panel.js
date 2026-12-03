@@ -6,6 +6,9 @@
   var TRANSFER_BYTES = 32 * 1024 * 1024;
   var MAX_MANIFEST_SIZE = 8 * 1024 * 1024;
   var MAX_HISTORY_SIZE = 8 * 1024 * 1024;
+  var PLAIN_DIR = ".textus-sync";
+  var PLAIN_STATE = `${PLAIN_DIR}/state.json`;
+  var PLAIN_LOCK = `${PLAIN_DIR}/lock.json`;
   var KEEP_DAYS = [30, 90, 365, 0];
   var PARALLEL = [1, 2, 4, 8, 16, 32];
   var MAX_FILE_MIB = [8, 16, 32, 64, 128];
@@ -17,21 +20,30 @@
       endpoint: "",
       saveGap: 0,
       parallel: 8,
-      plainHttp: true
+      plainHttp: true,
+      layout: "chunks",
+      safeWrite: false,
+      pace: { concurrent: 32, gap: 0, busyWait: 500, busyTries: 4 }
     },
     webdav: {
       transport: "dav",
       endpoint: "",
       saveGap: 0,
       parallel: 4,
-      plainHttp: true
+      plainHttp: true,
+      layout: "plain",
+      safeWrite: true,
+      pace: { concurrent: 8, gap: 0, busyWait: 500, busyTries: 4 }
     },
     nutstore: {
       transport: "dav",
       endpoint: "https://dav.jianguoyun.com/dav",
       saveGap: 3,
       parallel: 2,
-      plainHttp: false
+      plainHttp: false,
+      layout: "plain",
+      safeWrite: false,
+      pace: { concurrent: 1, gap: 200, busyWait: 6e4, busyTries: 3 }
     }
   };
   var unencrypted = (endpoint) => /^http:\/\//i.test(endpoint.trim());
@@ -54,6 +66,7 @@
   function setupCode(config) {
     const carried = {
       provider: config.provider,
+      layout: config.layout,
       endpoint: config.endpoint,
       region: config.region,
       bucket: config.bucket,
@@ -78,6 +91,8 @@
     if (!PROVIDERS.includes(p.provider)) return null;
     return {
       provider: p.provider,
+      // A code from before 0.12 is a folder in Textus's format.
+      layout: p.layout === "plain" ? "plain" : "chunks",
       endpoint: field("endpoint"),
       region: field("region"),
       bucket: field("bucket"),
@@ -85,6 +100,44 @@
       pathStyle: p.pathStyle === true,
       encrypt: p.encrypt === true
     };
+  }
+
+  // development/cloud-sync/src/panel-results.ts
+  function showResult(api2, container, result, limit = 0) {
+    container.replaceChildren();
+    for (const key of ["conflicts", "deferred", "notTrashed"]) {
+      const entries = result?.[key];
+      if (!entries?.length) continue;
+      const title = document.createElement("h3");
+      title.textContent = api2.t(key);
+      const list2 = document.createElement(key === "conflicts" ? "div" : "ul");
+      if (key === "conflicts") list2.className = "tx-list";
+      for (const path of entries) {
+        const row = document.createElement(key === "conflicts" ? "button" : "li");
+        row.textContent = path;
+        if (row instanceof HTMLButtonElement) {
+          row.type = "button";
+          row.className = "tx-list-row";
+          row.onclick = () => api2.postMessage({ type: "openConflict", path });
+        }
+        list2.append(row);
+      }
+      container.append(title, list2);
+    }
+    const large = result?.tooLarge ?? [];
+    if (!large.length) return;
+    const fold = document.createElement("details");
+    fold.className = "tx-disclosure";
+    const line = document.createElement("summary");
+    line.textContent = api2.t("tooLargeFiles", large.length, limit);
+    const list = document.createElement("ul");
+    for (const path of large) {
+      const row = document.createElement("li");
+      row.textContent = path;
+      list.append(row);
+    }
+    fold.append(line, list);
+    container.append(fold);
   }
 
   // development/cloud-sync/src/panel.ts
@@ -132,13 +185,20 @@
     "provider",
     ["s3", "webdav", "nutstore"],
     (p) => api.t(p),
-    () => {
+    (p) => {
       input("endpoint").value = "";
       for (const id of secretFields) input(id).value = "";
+      if (!state?.configured)
+        input("layout").value = providers[p]?.layout ?? "chunks";
       typed = true;
       formToggles();
     }
   );
+  var layoutLabel = (v) => api.t(v === "plain" ? "layoutPlain" : "layoutChunks");
+  picker("layout", ["plain", "chunks"], layoutLabel, () => {
+    typed = true;
+    formToggles();
+  });
   var keepLabel = (days) => days === "0" ? api.t("keepForever") : api.t("keepDays", days);
   var minutes = (m) => api.t("minutes", m);
   var delayLabel = (m) => m === "0" ? api.t("delayNone") : minutes(m);
@@ -163,7 +223,13 @@
     );
   function formToggles() {
     const provider = input("provider").value;
-    const encrypt = input("encrypt").checked;
+    const plain = input("layout").value === "plain";
+    element("encrypt-field").hidden = plain;
+    element("layout-name").textContent = layoutLabel(input("layout").value);
+    element("layout-help").textContent = api.t(
+      plain ? "layoutPlainHelp" : "layoutChunksHelp"
+    );
+    const encrypt = input("encrypt").checked && !plain;
     element("password-field").hidden = !encrypt;
     element("confirm-field").hidden = !encrypt;
     element("provider-name").textContent = api.t(provider);
@@ -213,6 +279,12 @@
     element("c-encrypt").textContent = api.t(
       config.encrypt ? "encryptionOn" : "encryptionOff"
     );
+    element("c-layout").textContent = layoutLabel(config.layout);
+    element("c-encrypt-row").hidden = config.layout === "plain";
+    element("keepDays-field").hidden = config.layout === "plain";
+    const log = state.requestLog;
+    input("requestLog").checked = !!log?.on;
+    element("copyRequestLog").disabled = !log?.size;
     element("fields").disabled = busy || !root;
     for (const id of ["test", "save", "test-saved", "edit", "disconnect"])
       element(id).disabled = busy || !root;
@@ -222,7 +294,13 @@
   }
   function fillForm(config, root) {
     const prefix = !state?.configured && root && config.prefix === DEFAULT_PREFIX ? folderPrefix(root) : config.prefix;
-    for (const id of ["provider", "endpoint", "region", "bucket"])
+    for (const id of [
+      "provider",
+      "layout",
+      "endpoint",
+      "region",
+      "bucket"
+    ])
       input(id).value = String(config[id]);
     input("prefix").value = prefix;
     input("pathStyle").checked = config.pathStyle;
@@ -279,10 +357,12 @@
     element(id).addEventListener("submit", (e) => e.preventDefault());
   }
   function draft() {
-    const encrypt = input("encrypt").checked;
+    const layout = input("layout").value;
+    const encrypt = input("encrypt").checked && layout !== "plain";
     return {
       config: {
         provider: input("provider").value,
+        layout,
         endpoint: input("endpoint").value,
         region: input("region").value,
         bucket: input("bucket").value,
@@ -355,6 +435,7 @@
     if (!carried) return;
     for (const id of [
       "provider",
+      "layout",
       "endpoint",
       "region",
       "bucket",
@@ -367,48 +448,34 @@
     formToggles();
     input("account").focus();
   });
-  for (const id of ["sync", "unlock", "cancel", "openSettings", "disconnect"])
+  for (const id of [
+    "sync",
+    "unlock",
+    "cancel",
+    "openSettings",
+    "disconnect",
+    "copyRequestLog"
+  ])
     element(id).onclick = () => api.postMessage({ type: id });
-  function showResult(result, limit = 0) {
-    const container = element("results");
-    container.replaceChildren();
-    for (const key of ["conflicts", "deferred", "notTrashed"]) {
-      const entries = result?.[key];
-      if (!entries?.length) continue;
-      const title = document.createElement("h3");
-      title.textContent = api.t(key);
-      const list2 = document.createElement(key === "conflicts" ? "div" : "ul");
-      if (key === "conflicts") list2.className = "tx-list";
-      for (const path of entries) {
-        const row = document.createElement(key === "conflicts" ? "button" : "li");
-        row.textContent = path;
-        if (row instanceof HTMLButtonElement) {
-          row.type = "button";
-          row.className = "tx-list-row";
-          row.onclick = () => api.postMessage({ type: "openConflict", path });
-        }
-        list2.append(row);
-      }
-      container.append(title, list2);
-    }
-    const large = result?.tooLarge ?? [];
-    if (!large.length) return;
-    const fold = document.createElement("details");
-    fold.className = "tx-disclosure";
-    const line = document.createElement("summary");
-    line.textContent = api.t("tooLargeFiles", large.length, limit);
-    const list = document.createElement("ul");
-    for (const path of large) {
-      const row = document.createElement("li");
-      row.textContent = path;
-      list.append(row);
-    }
-    fold.append(line, list);
-    container.append(fold);
+  input("requestLog").onchange = () => api.postMessage({ type: "requestLog", on: input("requestLog").checked });
+  async function copyLog(text) {
+    const out = element("request-log-out");
+    out.value = text;
+    out.select();
+    await api.editText(out, "copy");
+    const button = element("copyRequestLog");
+    button.textContent = api.t("setupCodeCopied");
+    setTimeout(() => {
+      button.textContent = api.t("copyRequestLog");
+    }, 2e3);
   }
   api["onDidReceiveMessage" in api ? "onDidReceiveMessage" : "onMessage"](
     (value) => {
       const m = value;
+      if (m.type === "requestLogText") {
+        void copyLog(value.text);
+        return;
+      }
       if (m.type === "saved") {
         editing = false;
         typed = false;
@@ -441,7 +508,7 @@
       const last = element("last-run");
       last.hidden = !m.lastRun;
       last.textContent = m.lastRun ? `${api.t("lastRun")} \xB7 ${new Date(m.lastRun).toLocaleString(api.language)}` : "";
-      showResult(m.result, m.config.maxFileMiB);
+      showResult(api, element("results"), m.result, m.config.maxFileMiB);
       const note = element("note");
       note.hidden = !m.note;
       note.textContent = m.note ?? "";

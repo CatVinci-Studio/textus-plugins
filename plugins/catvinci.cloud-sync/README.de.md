@@ -41,6 +41,21 @@ Auf einem iPhone, iPad oder Android-Telefon (Textus 1.4.7 oder neuer) synchronis
 - **iCloud Drive**: Einen Ordner dort synchronisiert schon iCloud. Cloud Sync weist darauf hin und funktioniert trotzdem, aber synchronisiere jeden Ordner nur auf eine Weise.
 - **Android**: Erlaube Textus den Zugriff auf alle Dateien und öffne dann den Ordner; ein ohne diese Erlaubnis geöffneter Ordner lässt sich nicht synchronisieren.
 
+## Normale Dateien oder Textus-Format
+
+**Cloud-Ordner** in der Verbindung legt fest, wie die Cloud Ihren Ordner ablegt:
+
+- **Normale Dateien**, womit neue WebDAV- und Nutstore-Verbindungen beginnen: Ihre Dateien und Ordner, wie sie sind, sichtbar in der Web-App von Nutstore, seinen Apps und jedem anderen WebDAV-Programm. Eine Änderung dort kommt mit der nächsten Synchronisierung: Cloud Sync vergleicht das ETag jeder Datei (sonst Größe und Zeit) mit dem zuletzt gesehenen und liest die Datei, um zu erfahren, was sich geändert hat. Konfliktkopien, Löschungen (in den Papierkorb des Dienstes) und Umbenennungen (ein `MOVE` in der Cloud) funktionieren wie im Textus-Format. Auf einem WebDAV-Server wird eine Datei daneben geschrieben und dann darüber verschoben, so liest niemand eine halbe Datei; bei Nutstore wird sie an ihrer Stelle geschrieben, damit bleiben Nutstores eigene Dateiversionen erhalten. Was es nicht kann: Ende-zu-Ende-Verschlüsselung und Cloud-Verlauf (nutzen Sie die Dateiversionen des Dienstes). Jede Synchronisierung listet den Ordner, eine Anfrage pro Ordner; hat sich nichts geändert, ist das alles, ohne Sperre. Eine Änderung in einer anderen App in den Sekunden, in denen eine Synchronisierung dieselbe Datei schreibt, kann überschrieben werden; Nutstores Dateiversionen behalten sie. Cloud Sync legt dort einen kleinen versteckten Ordner `.textus-sync/` an: seine Sperre und eine Notiz, für welchen Inhalt das ETag jeder Datei stand, damit ein neu hinzukommendes Gerät nicht herunterlädt, was es schon hat.
+- **Textus-Format**, womit S3 beginnt und das jede vor 0.12 angelegte Verbindung behält: Dateien in Stücken, benannt nach ihrem Inhalt, ältere Versionen im Cloud-Verlauf, optionale Ende-zu-Ende-Verschlüsselung; nur Textus liest es.
+
+Ein Cloud-Ordner wird nie umgewandelt: Zum Wechseln wählen Sie einen neuen, leeren Remote-Ordner. Ein Ordner im einen Format wird im anderen abgelehnt.
+
+## Nutstore
+
+Nutstore zählt Anfragen pro Konto (600 in 30 Minuten bei einem kostenlosen Konto, 1.500 bei einem bezahlten) und beantwortet eine Häufung von Anfragen für eine Weile mit HTTP 503, lange bevor diese Zahl erreicht ist. Cloud Sync schickt Nutstore eine Anfrage nach der anderen, 200 ms auseinander, wie Nutstores eigenes Obsidian-Plugin. Antwortet Nutstore trotzdem mit 503, wartet die Synchronisierung eine Minute (der Status sagt es) und versucht es erneut, dann hält sie an; die automatische Synchronisierung versucht es nach 5 Minuten wieder, **Jetzt synchronisieren** sofort.
+
+**Wiederherstellung › Anfrageprotokoll** hält jede Anfrage dieses Geräts fest: Art, Form des Pfads (`<folder>/<name>/<name>.md`), Antwort und Dauer; nie ein Konto, einen Schlüssel, einen Dateinamen oder Inhalt. Einschalten, synchronisieren, **Anfrageprotokoll kopieren** wählen und in einen Fehlerbericht einfügen.
+
 ## Cloud-Verlauf
 
 Jedes Mal, wenn eine Synchronisierung eine Datei ersetzt oder löscht, bleibt ihr früherer Inhalt im
@@ -70,7 +85,7 @@ Telemetrie, Analyse, kein Code aus dem Netz und keine Selbstaktualisierung.
 
 S3 nimmt einen eigenen Endpunkt (leer heißt AWS), Region, Bucket, Pfad- oder
 Virtual-Host-Adressierung und optional ein Sitzungstoken unter **Weitere Optionen**.
-Der Cloud-Ordner enthält das Speicherformat des Plugins, keine einfache Dateikopie;
+Im Textus-Format enthält der Cloud-Ordner das Speicherformat des Plugins, nicht die Dateien, wie sie sind (siehe *Normale Dateien oder Textus-Format*);
 nutzen Sie für jeden Arbeitsbereich einen eigenen.
 
 Zugangsdaten werden über `ctx.secrets` gespeichert, getrennt vom Sync-Zustand.
@@ -163,8 +178,8 @@ mehr bei S3):
 | Synchronisierung                                | S3  | WebDAV / Nutstore |
 | ----------------------------------------------- | --- | ----------------- |
 | Nichts geändert                                 | 3   | 3                 |
-| Ein bearbeitetes Dokument (ein Block von 2 MiB) | 18  | 20                |
-| Eine gelöschte Datei                            | 20  | 22                |
+| Ein bearbeitetes Dokument (ein Block von 2 MiB) | 18  | 19                |
+| Eine gelöschte Datei                            | 20  | 21                |
 
 Hat sich auf keiner Seite etwas geändert, liest eine Synchronisierung nur die aktuelle Revision des Ordners
 und nimmt keine Sperre. Jeder weitere geänderte Block kostet 1 Anfrage: Ein Block
@@ -318,6 +333,7 @@ aus Petrichor/Sylva angeregt; weder Go-Quellcode noch das PostgreSQL-Backup-Form
 
 ## Änderungen
 
+- **0.12.0** - Nutstore works again: its HTTP 503 was its answer to a burst of requests, not a refused request, so Cloud Sync now sends Nutstore one request at a time, 200 ms apart, as Nutstore's own plugin does, waits a minute after a 503, and says so instead of "HTTP 503". **Plain files**, the new default for WebDAV and Nutstore connections, keeps the cloud folder as your files and folders, readable in Nutstore's web app and any other app; edits made there sync back, and a sync with nothing changed costs one listing. It has no end-to-end encryption or Cloud History. Existing connections keep their format; nothing is converted. **Recovery › Request log** records the requests a device sends (no names, keys or content) to copy into a bug report. A lock taken on WebDAV costs one request less.
 - **0.11.0** - A WebDAV or S3-compatible server can have a plain `http://` address, such as a NAS at home: a line under the address warns that the password and files then travel unencrypted. An `http://` address is never changed to `https://`, and a redirect from `https://` to `http://` is refused. `http://` addresses need Textus 1.4.9 or newer; an older Textus refuses them with a message, and `https://` addresses work as before.
 - **0.10.0** - On iPhone, iPad and Android phones (Textus 1.4.7 or later): it syncs when the folder opens, when you come back to Textus and after you save, never in the background. **Copy Setup Code** carries a connection to another device without its account, keys or password. Disconnecting forgets the folder's sync record too, so connecting again starts with a first sync, which deletes nothing.
 - **0.8.1** - A file over 128 MiB no longer stops the whole sync: it stays where it is on every device and is listed under the status. A conflict copy opens from the page with a click. Ready for phones, not offered there yet: a sync when a folder opens and when you come back to Textus, none in the background; settings that survive an iPhone update; a smaller largest file and fewer transfers at once; deleted files kept in "Sync trash/" where there is no system Trash.

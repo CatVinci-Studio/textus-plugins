@@ -59,6 +59,16 @@ export class Workspace implements LocalFiles {
       this.scope.wants(path) && !this.large.has(path) && !this.inOwnTrash(path)
     );
   }
+  /** The folders scan walks into: the person's rules, and Textus's own
+   *  project folders. */
+  enters(dir: string) {
+    return (
+      this.scope.enters(dir) ||
+      dir === ".textus" ||
+      /^\.textus\/(library|memory|skills)(\/|$)/.test(dir) ||
+      (this.scope.obsidian && dir === ".obsidian")
+    );
+  }
   limitRemote(remote: Record<string, Entry>) {
     for (const [path, entry] of Object.entries(remote))
       if (entry.size > this.limit && this.scope.wants(path))
