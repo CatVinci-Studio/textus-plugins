@@ -22,7 +22,13 @@ for (const [name, format, out = name] of [
     write: false,
     legalComments: "inline",
   });
-  const bytes = Buffer.from(result.outputFiles[0].contents);
+  // esbuild names each bundled file in a comment by its real path from
+  // here: a worktree whose node_modules is a link to another checkout's (or
+  // that finds it in a folder above) would write `../../../node_modules/…`
+  // where CI writes `node_modules/…`. Written the same from anywhere.
+  const bytes = Buffer.from(
+    result.outputFiles[0].text.replace(/^(\s*\/\/ )(?:\.\.\/)+(?:[^\n]*?\/)?(node_modules\/)/gm, "$1$2"),
+  );
   const path = new URL(`../${outfile}`, import.meta.url);
   if (check) {
     const existing = await readFile(path);
