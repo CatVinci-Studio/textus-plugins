@@ -242,6 +242,12 @@ html.scrolled-x .tx-table :is(th[data-key="name"], td.title) {
 .tx-table tr.new-row td {
   padding: 0 var(--space-2);
 }
+/* The table's foot (New, Show N more) stays at the left as the columns
+   scroll by, as the bar above it does: only the cells move. */
+.tx-table tr:is(.new-row, .more-row) td > .tx-button {
+  position: sticky;
+  left: var(--space-2);
+}
 .tags {
   display: inline-flex;
   gap: var(--space-1);

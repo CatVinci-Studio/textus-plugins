@@ -29,25 +29,27 @@ window.databaseBarFits = function ($, bar) {
   );
 };
 
-// The narrowest the bar is with its view tabs shown: the page count and
-// New's word left out, the sorts and filters on a line of their own. A
-// block is never drawn narrower (view.js), so the tabs fold into one
-// button only where the page itself has no room. Measured and put back
-// before anything is drawn.
-window.databaseBarMin = function ($) {
+// How wide the bar is with nothing left out: the page count, New's word,
+// the view tabs, and the sorts and filters in it. A block asks for this
+// much at least (view.js), so the bar gives way only where the page itself
+// has no room. Measured and put back before anything is drawn.
+window.databaseBarWant = function ($) {
   "use strict";
   const bar = $("bar");
   const rules = $("rules");
   const fit = bar.dataset.fit;
   const inBar = rules.parentNode === bar;
-  if (inBar) bar.after(rules);
-  bar.dataset.fit = "tighter";
+  const wantIn = rules.childElementCount > 0;
+  if (wantIn && !inBar) bar.insertBefore(rules, bar.querySelector(".tx-spacer"));
+  if (!wantIn && inBar) bar.after(rules);
+  bar.dataset.fit = "";
   bar.style.width = "max-content";
-  // offsetWidth is rounded: up, or the tabs would be squeezed by a fraction.
+  // offsetWidth is rounded: up, or the bar would be squeezed by a fraction.
   const width = bar.offsetWidth + 1;
   bar.style.width = "";
   bar.dataset.fit = fit;
-  if (inBar) bar.insertBefore(rules, bar.querySelector(".tx-spacer"));
+  if (inBar && !wantIn) bar.insertBefore(rules, bar.querySelector(".tx-spacer"));
+  if (!inBar && wantIn) bar.after(rules);
   return width;
 };
 

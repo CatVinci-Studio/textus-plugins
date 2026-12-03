@@ -388,7 +388,7 @@
   }
 
   // A table as wide as its columns (Textus 1.13): the block grows or
-  // shrinks to it - never narrower than the bar needs, up to the page's
+  // shrinks to it - never narrower than the bar with nothing left out, up to the page's
   // right edge - so the bar's right end is the table's. It scrolls only
   // past the page. Other views, and older Textus, keep the text's width.
   const widthWatch = api.setContentWidth && typeof ResizeObserver === "function" ? new ResizeObserver(() => tellWidth()) : null;
@@ -400,7 +400,7 @@
     // as its share of the bar's row (the page's width less that room).
     const view = document.documentElement.clientWidth;
     const gutter = view ? $("chrome").offsetWidth * (window.innerWidth / view - 1) : 0;
-    api.setContentWidth(Math.max(frame.offsetWidth, databaseBarMin($)) + gutter);
+    api.setContentWidth(Math.max(frame.offsetWidth, databaseBarWant($)) + gutter);
   }
   function watchWidth() {
     if (!widthWatch) return;
@@ -410,6 +410,8 @@
     tellWidth();
   }
   if (widthWatch && document.fonts) document.fonts.ready.then(tellWidth);
+  // A sort or filter added or taken away widens or narrows the bar.
+  if (widthWatch) new MutationObserver(tellWidth).observe($("rules"), { childList: true });
 
   // The table's head sticks under the bar, however tall the bar is.
   if (typeof ResizeObserver === "function")

@@ -241,18 +241,43 @@ test("on a phone's narrow block the titles scroll with the rest, or they'd be al
   expect((await page.locator(".tx-table td.title").first().boundingBox())!.x).toBeLessThan(-100);
 });
 
-test("a narrow table asks for no less than its bar needs to show the view tabs", async ({ page }) => {
+test("a narrow table asks for room for its whole bar: page count, New's word and tabs", async ({ page }) => {
   await table(page, 3);
+  // The bar laid out in a row, as Textus's own styles lay it out.
+  await page.addStyleTag({ content: ".tx-bar{display:flex;align-items:center;gap:4px}.tx-spacer{flex:1 1 auto}" });
   await receive(page, {
     ...data(3),
     data: { ...data(3).data, columns: [], views: ["Every task, by when it is due", "Every task, by who has it", "Done this week"].map((name) => ({ name, type: "table" })) },
   });
   const frame = await page.locator(".tx-table-frame").evaluate((f) => (f as HTMLElement).offsetWidth);
-  const bar = await page.evaluate(() => (window as any).databaseBarMin((id: string) => document.getElementById(id)));
-  expect(bar).toBeGreaterThan(frame);
+  // The bar with nothing left out, measured here and put back.
+  const whole = await page.evaluate(() => {
+    const bar = document.getElementById("bar")!;
+    const fit = bar.dataset.fit ?? "";
+    bar.dataset.fit = "";
+    bar.style.width = "max-content";
+    const width = bar.offsetWidth;
+    bar.style.width = "";
+    bar.dataset.fit = fit;
+    return width;
+  });
+  expect(whole).toBeGreaterThan(frame);
   const widths = async () => (await sent(page)).filter((m: any) => "contentWidth" in m).map((m: any) => m.contentWidth);
-  const gutter = await page.evaluate(() => innerWidth - document.documentElement.clientWidth);
-  await expect.poll(async () => (await widths()).at(-1)).toBe(Math.ceil(bar + gutter));
+  await expect.poll(async () => (await widths()).at(-1)).toBeGreaterThanOrEqual(whole);
+});
+
+test("a wide table's foot, New and Show N more, stays at the left as the columns scroll by", async ({ page }) => {
+  await page.setViewportSize({ width: 600, height: 500 });
+  await table(page, 30);
+  const x = (selector: string) => page.locator(selector).first().evaluate((n) => n.getBoundingClientRect().x);
+  const more = await x(".show-more");
+  const add = await x(".tx-table tr.new-row .new");
+  await page.evaluate(() => window.scrollTo(300, 0));
+  await expect.poll(() => page.evaluate(() => window.scrollX)).toBe(300);
+  expect(await x(".show-more")).toBeGreaterThanOrEqual(0);
+  // Within the half pixel of the table's border, where they were.
+  expect(Math.abs((await x(".show-more")) - more)).toBeLessThanOrEqual(1);
+  expect(Math.abs((await x(".tx-table tr.new-row .new")) - add)).toBeLessThanOrEqual(1);
 });
 
 test("in a .base tab the bar and the table's head stay as the rows scroll by", async ({ page }) => {
