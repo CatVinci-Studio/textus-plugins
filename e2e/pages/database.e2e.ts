@@ -122,9 +122,8 @@ test("a date cell's month goes above only where the page can't grow and there's 
   await page.setViewportSize({ width: 900, height: 600 });
   const due = cellOf(page, 18, "due");
   await due.scrollIntoViewIfNeeded();
-  await page.evaluate(() => window.scrollBy(0, 0));
   const box = (await due.boundingBox())!;
-  await page.evaluate((y) => window.scrollBy(0, y - 560), box.y);
+  await page.evaluate((y) => document.getElementById("body")!.scrollBy(0, y - 560), box.y);
   await due.click();
   const cell = (await due.boundingBox())!;
   const month = (await page.locator(".date-pop").boundingBox())!;
@@ -211,59 +210,75 @@ test("closed while a cell is typed in, what was typed is kept", async ({ page })
   expect(await sets(page)).toEqual([{ type: "set", rel: "Tasks/Task 01.md", key: "owner", value: "Dee" }]);
 });
 
-test("a table wider than its block scrolls under a bar that stays put, its titles kept at the left with an edge", async ({ page }) => {
+/** Every item of the bar shown, and its box. */
+const barBoxes = (page: Page) =>
+  page.evaluate(() =>
+    Array.from(document.querySelectorAll<HTMLElement>("#bar #views > *, #bar #end > *"))
+      .filter((n) => n.getClientRects().length > 0)
+      .map((n) => {
+        const r = n.getBoundingClientRect();
+        return [n.id || n.className, Math.round(r.left), Math.round(r.right), Math.round(r.top)];
+      }),
+  );
+const scroller = (page: Page, x: number, y = 0) =>
+  page.evaluate(([x, y]) => document.getElementById("body")!.scrollTo(x, y), [x, y]);
+const pageScrollsSideways = (page: Page) =>
+  page.evaluate(() => document.documentElement.scrollWidth > document.documentElement.clientWidth);
+
+test("a wide table scrolls in its own scroller: the bar never moves and the page never scrolls sideways", async ({ page }) => {
   await page.setViewportSize({ width: 600, height: 500 });
   await table(page);
-  const box = async (selector: string) => (await page.locator(selector).first().boundingBox())!;
-  const add = await box("#add");
-  const filter = await box("#filter");
-  const status = await box(".tx-table tbody td[data-key='status']");
-  await page.evaluate(() => window.scrollTo(300, 0));
-  await expect.poll(() => page.evaluate(() => window.scrollX)).toBe(300);
-  // The bar and its tabs where they were; the cells gone by.
-  expect((await box("#add")).x).toBeCloseTo(add.x, 0);
-  expect((await box("#filter")).x).toBeCloseTo(filter.x, 0);
-  expect((await box(".tx-table tbody td[data-key='status']")).x).toBeCloseTo(status.x - 300, 0);
-  // The titles, head and rows, at the left edge, with their edge.
-  expect((await box(".tx-table th[data-key='name']")).x).toBeCloseTo(0, 0);
-  expect((await box(".tx-table td.title")).x).toBeCloseTo(0, 0);
-  const edge = () => page.locator(".tx-table td.title").first().evaluate((td) => getComputedStyle(td).boxShadow);
-  await expect.poll(edge).not.toBe("none");
-  // More past the right edge: its scroll bar shown, not only while scrolled.
-  await expect(page.locator("html")).toHaveClass(/more-right/);
+  const bar = await barBoxes(page);
+  const status = (await cellOf(page, 0, "status").boundingBox())!;
+  const most = await page.evaluate(() => {
+    const body = document.getElementById("body")!;
+    return body.scrollWidth - body.clientWidth;
+  });
+  expect(most).toBeGreaterThan(100);
+  const titles = () =>
+    Promise.all([".tx-table th[data-key='name']", ".tx-table td.title"].map(async (s) => (await page.locator(s).first().boundingBox())!.x));
+  for (const x of [0, most / 3, (2 * most) / 3, most].map(Math.round)) {
+    await scroller(page, x);
+    expect(await barBoxes(page)).toEqual(bar);
+    expect(await pageScrollsSideways(page)).toBe(false);
+    // The titles, head and rows, held at the scroller's left edge (within
+    // the half of a collapsed border Chromium draws them past it).
+    for (const x of await titles()) expect(Math.abs(x)).toBeLessThanOrEqual(0.5);
+  }
+  await scroller(page, 300);
+  expect((await cellOf(page, 0, "status").boundingBox())!.x).toBeCloseTo(status.x - 300, 0);
+  for (const item of bar) {
+    expect(item[1]).toBeGreaterThanOrEqual(0);
+    expect(item[2]).toBeLessThanOrEqual(600);
+  }
+});
+
+test("the page never scrolls sideways, at any width, wide table or narrow", async ({ page }) => {
+  for (const columns of [["status"], ["status", "owner", "due"]])
+    for (const width of [900, 600, 420, 320]) {
+      await page.setViewportSize({ width, height: 500 });
+      await table(page, 12, {}, {});
+      await receive(page, { ...data(12), data: { ...data(12).data, columns } });
+      expect(await pageScrollsSideways(page), `${width}px, ${columns.length} columns`).toBe(false);
+    }
 });
 
 test("on a phone's narrow block the titles scroll with the rest, or they'd be all there is", async ({ page }) => {
   await page.setViewportSize({ width: 360, height: 500 });
   await table(page);
-  await page.evaluate(() => window.scrollTo(200, 0));
-  await expect.poll(() => page.evaluate(() => window.scrollX)).toBe(200);
+  await scroller(page, 200);
   expect((await page.locator(".tx-table td.title").first().boundingBox())!.x).toBeLessThan(-100);
 });
 
-test("a narrow table asks for room for its whole bar: page count, New's word and tabs", async ({ page }) => {
+test("the width a table asks for is its columns', whatever the frame's width", async ({ page }) => {
   await table(page, 3);
-  // The bar laid out in a row, as Textus's own styles lay it out.
-  await page.addStyleTag({ content: ".tx-bar{display:flex;align-items:center;gap:4px}.tx-spacer{flex:1 1 auto}" });
-  await receive(page, {
-    ...data(3),
-    data: { ...data(3).data, columns: [], views: ["Every task, by when it is due", "Every task, by who has it", "Done this week"].map((name) => ({ name, type: "table" })) },
-  });
-  const frame = await page.locator(".tx-table-frame").evaluate((f) => (f as HTMLElement).offsetWidth);
-  // The bar with nothing left out, measured here and put back.
-  const whole = await page.evaluate(() => {
-    const bar = document.getElementById("bar")!;
-    const fit = bar.dataset.fit ?? "";
-    bar.dataset.fit = "";
-    bar.style.width = "max-content";
-    const width = bar.offsetWidth;
-    bar.style.width = "";
-    bar.dataset.fit = fit;
-    return width;
-  });
-  expect(whole).toBeGreaterThan(frame);
   const widths = async () => (await sent(page)).filter((m: any) => "contentWidth" in m).map((m: any) => m.contentWidth);
-  await expect.poll(async () => (await widths()).at(-1)).toBeGreaterThanOrEqual(whole);
+  const frame = await page.locator(".tx-table-frame").evaluate((f) => (f as HTMLElement).offsetWidth);
+  for (const width of [900, 700, 380, 1200, 500]) {
+    await page.setViewportSize({ width, height: 500 });
+    await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
+  }
+  expect(new Set(await widths())).toEqual(new Set([frame]));
 });
 
 test("a wide table's foot, New and Show N more, stays at the left as the columns scroll by", async ({ page }) => {
@@ -272,21 +287,35 @@ test("a wide table's foot, New and Show N more, stays at the left as the columns
   const x = (selector: string) => page.locator(selector).first().evaluate((n) => n.getBoundingClientRect().x);
   const more = await x(".show-more");
   const add = await x(".tx-table tr.new-row .new");
-  await page.evaluate(() => window.scrollTo(300, 0));
-  await expect.poll(() => page.evaluate(() => window.scrollX)).toBe(300);
-  expect(await x(".show-more")).toBeGreaterThanOrEqual(0);
-  // Within the half pixel of the table's border, where they were.
+  await scroller(page, 300);
   expect(Math.abs((await x(".show-more")) - more)).toBeLessThanOrEqual(1);
   expect(Math.abs((await x(".tx-table tr.new-row .new")) - add)).toBeLessThanOrEqual(1);
+});
+
+test("a block held to Textus's height scrolls its rows under the bar and the table's head", async ({ page }) => {
+  await page.setViewportSize({ width: 900, height: 700 });
+  await table(page, 64);
+  await page.locator(".show-more").click();
+  await page.evaluate(() => document.documentElement.style.setProperty("--block-max-height", "400px"));
+  const tall = await page.evaluate(() => document.body.getBoundingClientRect().height);
+  expect(tall).toBeLessThanOrEqual(400);
+  const bar = await barBoxes(page);
+  await scroller(page, 0, 600);
+  expect(await barBoxes(page)).toEqual(bar);
+  const head = (await page.locator(".tx-table th[data-key='name']").boundingBox())!;
+  const body = (await page.locator("#body").boundingBox())!;
+  expect(head.y).toBeCloseTo(body.y, 0);
 });
 
 test("in a .base tab the bar and the table's head stay as the rows scroll by", async ({ page }) => {
   await page.setViewportSize({ width: 900, height: 400 });
   await table(page, 60, { inTab: true });
-  await page.evaluate(() => window.scrollTo(0, 300));
-  await expect.poll(() => page.evaluate(() => window.scrollY)).toBe(300);
-  const chrome = (await page.locator("#chrome").boundingBox())!;
-  expect(chrome.y).toBeCloseTo(0, 0);
+  const bar = await barBoxes(page);
+  await scroller(page, 0, 300);
+  await expect.poll(() => page.evaluate(() => document.getElementById("body")!.scrollTop)).toBe(300);
+  expect(await barBoxes(page)).toEqual(bar);
+  expect(await page.evaluate(() => window.scrollY)).toBe(0);
   // Rows coming in as they are scrolled to may redraw the head: its place once settled.
-  await expect.poll(async () => Math.round((await page.locator(".tx-table th[data-key='name']").boundingBox())!.y)).toBe(Math.round(chrome.y + chrome.height));
+  const top = Math.round((await page.locator("#body").boundingBox())!.y);
+  await expect.poll(async () => Math.round((await page.locator(".tx-table th[data-key='name']").boundingBox())!.y)).toBe(top);
 });

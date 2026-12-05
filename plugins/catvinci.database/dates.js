@@ -61,23 +61,25 @@ window.databaseDates = function (page) {
       input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
     }
     // Under the field - under its cell, in a table, never over it - in the
-    // page's flow, so a block's page grows to hold it. By layout offsets,
-    // not the screen's: in a zoomed document WebKit's screen rectangles are
-    // zoomed and the month would land out of sight.
-    function place(grows) {
+    // scroller that holds the field, so it scrolls with it and a block's
+    // page grows to hold it. By layout offsets, not the screen's: in a
+    // zoomed document WebKit's screen rectangles are zoomed and the month
+    // would land out of sight.
+    function place(holder, grows) {
       const anchor = input.closest("td") || input;
       let left = 0;
       let top = anchor.offsetHeight;
-      for (let el = anchor; el && el !== document.body; el = el.offsetParent) {
+      for (let el = anchor; el && el !== holder; el = el.offsetParent) {
         left += el.offsetLeft;
         top += el.offsetTop;
       }
       pop.style.left = Math.max(0, left) + "px";
       const box = anchor.getBoundingClientRect();
       const zoom = box.height / anchor.offsetHeight || 1;
+      const end = holder === document.body ? window.innerHeight : holder.getBoundingClientRect().bottom;
       const where = window.databaseDateSide({
         grows: grows,
-        below: (window.innerHeight - box.bottom) / zoom,
+        below: (end - box.bottom) / zoom,
         above: top - anchor.offsetHeight,
         tall: pop.offsetHeight + 8,
       });
@@ -92,13 +94,13 @@ window.databaseDates = function (page) {
     // which a page without the window's focus never gets) and on a click.
     const open = () => {
       if (pop.isConnected || !input.isConnected) return;
-      // A block whose page is all in sight grows to hold the month; a tab,
+      // A block whose rows are all in sight grows to hold the month; a tab,
       // or a block held to Textus's height, scrolls instead.
-      const root = document.documentElement;
-      const grows = !document.body.classList.contains("in-tab") && root.scrollHeight <= window.innerHeight + 1;
+      const holder = input.closest("#body") || document.body;
+      const grows = !document.body.classList.contains("in-tab") && holder.scrollHeight <= holder.clientHeight + 1;
       draw();
-      document.body.append(pop);
-      place(grows);
+      holder.append(pop);
+      place(holder, grows);
     };
     input.openMonth = open;
     input.addEventListener("focus", open);

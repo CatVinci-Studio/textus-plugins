@@ -1,14 +1,6 @@
 /* A database block's page: layout only. Every control is Textus's own
    (tx- classes, design-language.md 15.4); this file places them, with
    tokens only. */
-html {
-  /* The room a scroll bar takes is kept whether it shows or not: the page
-     is as wide at every height, so its bar fits the same way. */
-  scrollbar-gutter: stable;
-  /* What stays put as the page scrolls sideways is as wide as the frame
-     (100cqw), however wide the table under it. */
-  container-type: inline-size;
-}
 html,
 body {
   margin: 0;
@@ -17,76 +9,127 @@ body {
   font-size: var(--text-body);
   color: var(--ui-text);
 }
-/* A .base file in a tab of its own: the gutter other file tabs keep. */
-body.in-tab {
-  --page-pad: var(--space-4);
-  padding: 0 var(--page-pad);
-}
-/* A table: the page is as wide as it, and scrolls sideways past the frame. */
-body.wide {
+/* A column: the bar and its notes, then #body, the one scroller, holding
+   the view. The page itself never scrolls sideways, and in a block it
+   stops at Textus's limit for it, past which #body scrolls down too
+   (data-block-scroll tells Textus what it holds out of sight, so the
+   block is the right height at any zoom at once). */
+body {
+  display: flex;
+  flex-direction: column;
   box-sizing: border-box;
-  width: max-content;
-  min-width: 100%;
+  max-height: var(--block-max-height, none);
 }
-/* The bar, the sorts and filters and the notes: one piece that never moves
-   as the table under it scrolls, either way. Opaque, over the rows and the
-   edge's fade going under it. */
+/* Given its limit, the page never scrolls itself: while its frame is
+   shorter than a new layout it clips, rather than a scroll bar taking
+   the view's width. Older Textus gives none, and the page scrolls. */
+html.limited {
+  overflow: hidden;
+}
 #chrome {
-  position: sticky;
-  top: 0;
-  left: 0;
-  z-index: 4;
-  display: flow-root;
-  box-sizing: border-box;
-  /* Over the tab's gutters too, so nothing scrolls by beside it. */
-  width: 100vw;
-  margin: 0 calc(-1 * var(--page-pad, 0px));
-  padding: 0 var(--page-pad, 0px);
-  background: var(--doc-bg, var(--ui-bg));
+  flex: none;
 }
-@supports (width: 100cqw) {
-  #chrome {
-    width: 100cqw;
-  }
+#body {
+  /* What opens in it (a date's month) is placed in it and scrolls with it. */
+  position: relative;
+  flex: 0 1 auto;
+  min-height: 0;
+  overflow: auto;
+  container-type: inline-size;
 }
-/* No source button over a tab. */
+/* A .base file in a tab of its own: the tab's height, with the gutter
+   other file tabs keep. */
+body.in-tab {
+  height: 100vh;
+  padding: 0 var(--space-4);
+}
+body.in-tab #body {
+  flex: 1 1 auto;
+}
+/* More past the right edge fades; at the left the titles stay put over
+   what has gone by, so that edge doesn't. */
+#body.tx-scroll-fade[data-more-left]:not([data-more-right]) {
+  -webkit-mask-image: none;
+  mask-image: none;
+}
+#body.tx-scroll-fade[data-more-left][data-more-right] {
+  -webkit-mask-image: linear-gradient(to right, currentColor calc(100% - var(--space-6)), transparent);
+  mask-image: linear-gradient(to right, currentColor calc(100% - var(--space-6)), transparent);
+}
+
+/* The bar: the views, the sorts and filters, then the count and actions
+   at its end, clear of the block's source button. As it narrows it gives
+   way a step at a time (data-fit-steps, set by Textus as its container
+   resizes): the count goes, then New's word; the sorts and filters take
+   a line of their own; last the tabs fold into one button. */
+#bar {
+  display: grid;
+  grid-template-columns: max-content max-content minmax(0, 1fr) max-content;
+  align-items: center;
+  gap: var(--space-1) var(--space-2);
+  margin-bottom: var(--space-2);
+  padding-right: var(--block-source-room);
+}
 body.in-tab #bar {
   padding-right: 0;
 }
-#bar {
-  /* Clear of the block's own source button at its top right. */
-  padding-right: var(--block-source-room);
-  margin-bottom: var(--space-2);
+#views,
+#view-pick {
+  grid-area: 1 / 1;
+}
+#rules {
+  grid-area: 1 / 2;
+  display: flex;
+  gap: var(--space-1);
+}
+#end {
+  grid-area: 1 / 4;
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
 }
 #count {
   color: var(--ui-muted);
   font-size: var(--text-footnote);
 }
-#rules {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-1);
+#count,
+#bar .tx-button,
+#views {
+  white-space: nowrap;
 }
-#rules:not(:empty) {
-  margin-bottom: var(--space-2);
+#views {
+  flex-wrap: nowrap;
+}
+#view-pick {
+  display: none;
+}
+#bar:is([data-fit="wrap"], [data-fit="wrap-tight"], [data-fit="wrap-tighter"], [data-fit="compact"]) #rules {
+  grid-area: 2 / 1 / 3 / -1;
+  flex-wrap: wrap;
+}
+#bar:is([data-fit="tight"], [data-fit="tighter"], [data-fit="wrap-tight"], [data-fit="wrap-tighter"], [data-fit="compact"]) #count,
+#bar:is([data-fit="tighter"], [data-fit="wrap-tighter"], [data-fit="compact"]) #end .label,
+#bar[data-fit="compact"] #views {
+  display: none;
+}
+#bar[data-fit="compact"] #view-pick {
+  display: inline-flex;
 }
 .tx-segment .tx-icon {
   margin-right: var(--space-1);
 }
 
-/* Table. The page scrolls both ways, not the table's frame: so its head
-   sticks under the bar as the rows go by, and its title column at the left
-   as the columns do. */
+/* Table: as wide as its columns, in #body, which scrolls both ways - so
+   its head sticks at #body's top as the rows go by, and its titles at
+   #body's left as the columns do, with nothing of the page's in play. */
 .tx-table-frame {
   overflow: clip;
-  /* As wide as its columns: wider than the block, and the page scrolls. */
   width: fit-content;
   box-sizing: border-box;
 }
 .tx-table th {
   position: sticky;
-  /* Under the bar, which view.js measures. */
-  top: var(--chrome-h, 0px);
+  top: 0;
   z-index: 2;
   /* Opaque over the rows going under it. */
   background:
@@ -96,8 +139,6 @@ body.in-tab #bar {
   user-select: none;
   -webkit-user-select: none;
 }
-/* The pages' titles stay at the left as the table scrolls sideways, over
-   the cells going under them; an edge shows where while it is scrolled. */
 .tx-table td.title {
   position: sticky;
   left: 0;
@@ -115,10 +156,7 @@ body.in-tab #bar {
       var(--doc-bg, var(--ui-bg));
   }
 }
-html.scrolled-x .tx-table :is(th[data-key="name"], td.title) {
-  box-shadow: var(--space-1) 0 var(--space-1) calc(-1 * var(--space-1)) color-mix(in srgb, var(--ui-text) 22%, transparent);
-}
-/* A page too narrow to hold the titles and more beside them (a phone):
+/* A block too narrow to hold the titles and more beside them (a phone):
    they scroll with the rest, or they would be all there is to see. */
 @container (max-width: 35em) {
   .tx-table td.title {
@@ -126,9 +164,6 @@ html.scrolled-x .tx-table :is(th[data-key="name"], td.title) {
   }
   .tx-table th[data-key="name"] {
     left: auto;
-  }
-  html.scrolled-x .tx-table :is(th[data-key="name"], td.title) {
-    box-shadow: none;
   }
 }
 
@@ -297,9 +332,6 @@ html.scrolled-x .tx-table :is(th[data-key="name"], td.title) {
   color: var(--ui-danger);
 }
 
-#bar .tx-segmented {
-  overflow-x: auto;
-}
 #notes:not(:empty) {
   margin-bottom: var(--space-2);
 }
@@ -334,91 +366,9 @@ html.scrolled-x .tx-table :is(th[data-key="name"], td.title) {
   border: none;
 }
 
-
 /* A view's tab is dragged to a new place: no text selected on the way (in
    WebKit a selection would start a drag of its own instead). */
 #views [role="tab"] {
   user-select: none;
   -webkit-user-select: none;
-}
-
-/* A narrow block (design-language.md 15.4): while the bar doesn't fit on
-   one line (view.js measures it), the page count goes, then New keeps only
-   its +, then the view tabs give way to one button. Nothing breaks
-   mid-word. */
-#count,
-#bar .tx-button,
-#views {
-  white-space: nowrap;
-}
-#views {
-  flex-wrap: nowrap;
-}
-#view-pick {
-  display: none;
-}
-#bar:is([data-fit="tight"], [data-fit="tighter"], [data-fit="compact"]) #count,
-#bar:is([data-fit="tighter"], [data-fit="compact"]) .primary .label,
-#bar[data-fit="compact"] #views {
-  display: none;
-}
-#bar[data-fit="compact"] #view-pick {
-  display: inline-flex;
-}
-#bar #rules {
-  flex: 0 1 auto;
-  flex-wrap: nowrap;
-  min-width: 0;
-  margin: 0;
-  overflow-x: auto;
-  scrollbar-width: none;
-}
-
-/* More past the block's right edge (a wide table, a board's lanes): the
-   edge fades, so it reads as going on. */
-html.more-right::after {
-  content: "";
-  position: fixed;
-  top: 0;
-  right: 0;
-  bottom: 0;
-  width: var(--space-6);
-  background: linear-gradient(to right, transparent, var(--doc-bg, var(--ui-bg)));
-  pointer-events: none;
-}
-
-/* Its scroll bar stays in sight while more is past the right edge, not
-   only while scrolled (plugin-ui.css hides it at rest). */
-html.more-right::-webkit-scrollbar-thumb:horizontal {
-  background-color: color-mix(in srgb, var(--ui-muted) 35%, transparent);
-}
-
-/* More below a block's foot (the block in a document is held to Textus's
-   height and scrolls inside): the foot fades, as the right edge does. */
-html.more-below::before {
-  content: "";
-  position: fixed;
-  right: 0;
-  bottom: 0;
-  left: 0;
-  z-index: 3;
-  height: var(--space-8);
-  background: linear-gradient(to bottom, transparent, var(--doc-bg, var(--ui-bg)));
-  pointer-events: none;
-}
-
-/* A table or list held to Textus's height ends between two rows, not
-   through one (edges.js covers the rest of its foot); other views fade. */
-#foot {
-  position: fixed;
-  right: 0;
-  bottom: 0;
-  left: 0;
-  z-index: 3;
-  height: 0;
-  background: var(--doc-bg, var(--ui-bg));
-}
-html:not(.rows-below) #foot,
-html.rows-below::before {
-  display: none;
 }
