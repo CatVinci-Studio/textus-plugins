@@ -31,6 +31,9 @@
   let stale = false;
 
   const $ = (id) => document.getElementById(id);
+  // Told its height limit (view.css): from its first paint, as it is
+  // Textus that gives it.
+  document.documentElement.classList.toggle("limited", !!getComputedStyle(document.documentElement).getPropertyValue("--block-max-height").trim());
   const post = (message) => api.postMessage(message);
   function el(tag, attrs, ...children) {
     const node = document.createElement(tag);
@@ -298,7 +301,7 @@
       more += PAGE;
       render();
     },
-    { rootMargin: "0px 0px 200px 0px" },
+    { root: $("body"), rootMargin: "0px 0px 200px 0px" },
   );
 
   const views = databaseViews({
@@ -382,25 +385,18 @@
     nearEnd.disconnect();
     if (data.plugin && data.plugin.html != null) return body.replaceChildren(pluginView(data.plugin.html));
     const draw = { board: views.board, calendar: views.calendar, gallery: views.gallery, list: views.list }[view] || table;
-    // A table's page is as wide as it, and scrolls sideways under the bar.
-    document.body.classList.toggle("wide", draw === table);
     body.replaceChildren(draw());
   }
 
   // A table as wide as its columns (Textus 1.13): the block grows or
-  // shrinks to it - never narrower than the bar with nothing left out, up to the page's
-  // right edge - so the bar's right end is the table's. It scrolls only
-  // past the page. Other views, and older Textus, keep the text's width.
+  // shrinks to it, up to the page's right edge, so the bar's end is the
+  // table's. Its columns alone say how wide: never the frame, its zoom or
+  // the bar's fit, which follow from it. Other views, and older Textus,
+  // keep the text's width.
   const widthWatch = api.setContentWidth && typeof ResizeObserver === "function" ? new ResizeObserver(() => tellWidth()) : null;
   function tellWidth() {
     const frame = document.querySelector(".tx-table-frame");
-    if (!frame || inTab()) return api.setContentWidth(null);
-    // The room the page's own scroll bar keeps, in the boxes' px: engines
-    // measure a zoomed page's window and its boxes in different px, so
-    // as its share of the bar's row (the page's width less that room).
-    const view = document.documentElement.clientWidth;
-    const gutter = view ? $("chrome").offsetWidth * (window.innerWidth / view - 1) : 0;
-    api.setContentWidth(Math.max(frame.offsetWidth, databaseBarWant($)) + gutter);
+    api.setContentWidth(frame && !inTab() ? frame.offsetWidth : null);
   }
   function watchWidth() {
     if (!widthWatch) return;
@@ -409,13 +405,6 @@
     if (frame) widthWatch.observe(frame);
     tellWidth();
   }
-  if (widthWatch && document.fonts) document.fonts.ready.then(tellWidth);
-  // A sort or filter added or taken away widens or narrows the bar.
-  if (widthWatch) new MutationObserver(tellWidth).observe($("rules"), { childList: true });
-
-  // The table's head sticks under the bar, however tall the bar is.
-  if (typeof ResizeObserver === "function")
-    new ResizeObserver(() => document.documentElement.style.setProperty("--chrome-h", $("chrome").offsetHeight + "px")).observe($("chrome"));
 
   $("add").addEventListener("click", () => {
     if (!data) return;
@@ -442,8 +431,5 @@
   });
   // Closed while a cell is typed in: what was typed is kept.
   if (api.onWillClose) api.onWillClose(closeEdit);
-  databaseBarFit($);
-
-  databaseEdges($);
   post({ type: "ready", index: state.index });
 })();

@@ -46,6 +46,10 @@ window.databaseFilterPopover = function (page) {
     document.removeEventListener("pointerdown", outside, true);
     document.removeEventListener("keydown", escape, true);
   }
+  // Placed by its chip as the page was laid out: a new layout (a zoom, a
+  // narrower block) would leave it behind.
+  window.addEventListener("resize", close);
+  if (api.onDidChangeView) api.onDidChangeView(close);
   const outside = (e) => open && !open.contains(e.target) && !e.target.closest(".tx-chip") && close();
   const escape = (e) => e.key === "Escape" && close();
 

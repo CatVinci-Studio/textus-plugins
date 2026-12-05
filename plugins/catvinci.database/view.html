@@ -7,20 +7,23 @@
     <link rel="stylesheet" href="textus-resource:pickers.css" />
   </head>
   <body>
+    <!-- The bar and what is under it hold still; only #body scrolls, either
+         way, so nothing it holds can move, cover or cut the bar. -->
     <div id="chrome">
-      <div class="tx-bar" id="bar">
+      <div class="tx-bar" id="bar" data-fit-steps="tight tighter wrap wrap-tight wrap-tighter compact">
         <div class="tx-segmented" id="views" role="tablist"></div>
         <button type="button" class="tx-button small" id="view-pick"></button>
-        <span class="tx-spacer"></span>
-        <span id="count"></span>
-        <button type="button" class="tx-icon-button" id="filter"><span class="tx-icon" data-icon="filter"></span></button>
-        <button type="button" class="tx-icon-button" id="sort"><span class="tx-icon" data-icon="sort"></span></button>
-        <button type="button" class="tx-button small primary" id="add"></button>
+        <div id="rules"></div>
+        <div id="end">
+          <span id="count"></span>
+          <button type="button" class="tx-icon-button" id="filter"><span class="tx-icon" data-icon="filter"></span></button>
+          <button type="button" class="tx-icon-button" id="sort"><span class="tx-icon" data-icon="sort"></span></button>
+          <button type="button" class="tx-button small primary" id="add"></button>
+        </div>
       </div>
-      <div id="rules"></div>
       <div id="notes"></div>
     </div>
-    <div id="body"></div>
+    <div id="body" class="tx-scroll-fade" data-block-scroll></div>
     <script src="textus-resource:lib/drag.js"></script>
     <script src="textus-resource:lib/inline-field.js"></script>
     <script src="textus-resource:dates.js"></script>
@@ -31,8 +34,6 @@
     <script src="textus-resource:filter-popover.js"></script>
     <script src="textus-resource:rules.js"></script>
     <script src="textus-resource:views.js"></script>
-    <script src="textus-resource:bar-fit.js"></script>
-    <script src="textus-resource:edges.js"></script>
     <script src="textus-resource:view.js"></script>
   </body>
 </html>
