@@ -36,6 +36,7 @@ exports.activate = function (context) {
   ctx = context;
   list = textus.views.registerList("catvinci.clipboard-history.panel", {
     emptyText: "%empty%",
+    filterPlaceholder: "%filter%",
     items: async function () {
       return (await all()).map((entry) => ({
         id: String(entry.at),

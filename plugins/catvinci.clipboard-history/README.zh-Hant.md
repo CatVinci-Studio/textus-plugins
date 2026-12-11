@@ -17,6 +17,7 @@
 
 ## 更新紀錄
 
+- **0.2.0** - A search box at the top of the panel finds clips by the words in their preview.
 - **0.1.5** - Its page shows its list of changes in English in every language.
 - **0.1.4** - The filter field and empty message follow Textus's language when you switch it. Needs Textus 1.4.3.
 - **0.1.3** - Each clip shows when it was copied, with a line between clips.
