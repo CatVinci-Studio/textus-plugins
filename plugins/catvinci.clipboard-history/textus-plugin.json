@@ -1,7 +1,7 @@
 {
   "id": "catvinci.clipboard-history",
   "name": "%name%",
-  "version": "0.1.5",
+  "version": "0.2.0",
   "publisher": "catvinci",
   "author": "CatVinci Studio",
   "description": "%description%",
@@ -61,7 +61,8 @@
       "empty": "Nothing copied yet",
       "copy": "Copy",
       "remove": "Remove",
-      "clear": "Clear Clipboard History"
+      "clear": "Clear Clipboard History",
+      "filter": "Search clipboard history"
     },
     "zh": {
       "name": "剪贴板历史",
@@ -69,7 +70,8 @@
       "empty": "还没有复制的内容",
       "copy": "复制",
       "remove": "移除",
-      "clear": "清空剪贴板历史"
+      "clear": "清空剪贴板历史",
+      "filter": "搜索剪贴板历史"
     },
     "zh-Hant": {
       "name": "剪貼簿紀錄",
@@ -77,7 +79,8 @@
       "empty": "還沒有複製的內容",
       "copy": "拷貝",
       "remove": "移除",
-      "clear": "清除剪貼簿紀錄"
+      "clear": "清除剪貼簿紀錄",
+      "filter": "搜尋剪貼簿紀錄"
     },
     "ja": {
       "name": "クリップボード履歴",
@@ -85,7 +88,8 @@
       "empty": "まだ何もコピーしていません",
       "copy": "コピー",
       "remove": "削除",
-      "clear": "クリップボード履歴を消去"
+      "clear": "クリップボード履歴を消去",
+      "filter": "クリップボード履歴を検索"
     },
     "ko": {
       "name": "클립보드 기록",
@@ -93,7 +97,8 @@
       "empty": "복사한 내용이 없습니다",
       "copy": "복사",
       "remove": "제거",
-      "clear": "클립보드 기록 지우기"
+      "clear": "클립보드 기록 지우기",
+      "filter": "클립보드 기록 검색"
     },
     "es": {
       "name": "Historial del portapapeles",
@@ -101,7 +106,8 @@
       "empty": "Aún no se ha copiado nada",
       "copy": "Copiar",
       "remove": "Quitar",
-      "clear": "Vaciar el historial del portapapeles"
+      "clear": "Vaciar el historial del portapapeles",
+      "filter": "Buscar en el historial del portapapeles"
     },
     "fr": {
       "name": "Historique du presse-papiers",
@@ -109,7 +115,8 @@
       "empty": "Rien de copié",
       "copy": "Copier",
       "remove": "Retirer",
-      "clear": "Vider l’historique du presse-papiers"
+      "clear": "Vider l’historique du presse-papiers",
+      "filter": "Rechercher dans l’historique du presse-papiers"
     },
     "de": {
       "name": "Zwischenablage-Verlauf",
@@ -117,7 +124,8 @@
       "empty": "Noch nichts kopiert",
       "copy": "Kopieren",
       "remove": "Entfernen",
-      "clear": "Zwischenablage-Verlauf leeren"
+      "clear": "Zwischenablage-Verlauf leeren",
+      "filter": "Zwischenablage-Verlauf durchsuchen"
     },
     "ru": {
       "name": "История буфера обмена",
@@ -125,7 +133,8 @@
       "empty": "Пока ничего не скопировано",
       "copy": "Копировать",
       "remove": "Убрать",
-      "clear": "Очистить историю буфера обмена"
+      "clear": "Очистить историю буфера обмена",
+      "filter": "Поиск в истории буфера обмена"
     },
     "pt": {
       "name": "Histórico da área de transferência",
@@ -133,7 +142,8 @@
       "empty": "Nada copiado ainda",
       "copy": "Copiar",
       "remove": "Remover",
-      "clear": "Limpar o histórico da área de transferência"
+      "clear": "Limpar o histórico da área de transferência",
+      "filter": "Pesquisar no histórico da área de transferência"
     }
   }
 }
