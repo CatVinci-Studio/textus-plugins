@@ -14,6 +14,7 @@ Textus 1.4.3 以降が必要です。求める権限は一つだけで、この�
 
 ## 更新履歴
 
+- **0.1.3** - Its icon is GitHub Copilot's own logo.
 - **0.1.2** - A simpler icon, drawn in the text colour.
 - **0.1.1** - Its page is in every language Textus speaks. Needs Textus 1.4.3 itself, not a test version of it.
 - **0.1.0** - First version: GitHub Copilot CLI in Textus AI.

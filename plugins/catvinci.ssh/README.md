@@ -21,6 +21,7 @@ It asks for **ssh**: Textus asks you once for each server before the plugin may 
 
 ## Changes
 
+- **0.1.3** - A new icon, in the same look as the other official plugins.
 - **0.1.2** - Its page is in every language Textus speaks. Needs Textus 1.4.6 itself, not a test version of it. Its description no longer ends in "Desktop.": the store shows that.
 - **0.1.1** - Uses the plugin API as Textus 1.4.6 ships it.
 - **0.1.0** - First version. Needs Textus 1.4.6.

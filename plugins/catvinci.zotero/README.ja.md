@@ -41,6 +41,7 @@
 
 ## 更新履歴
 
+- **0.4.7** - Its icon is Zotero's own logo.
 - **0.4.6** - A simpler icon, drawn in the text colour.
 - **0.4.5** - Its page no longer says which devices it runs on: the store shows that.
 - **0.4.4** - Sorts names with Textus's own order instead of a copy of it, so the package is smaller. Needs Textus 1.4.3.

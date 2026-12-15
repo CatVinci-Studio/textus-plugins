@@ -39,6 +39,7 @@ CJK-Abstände, das Plugin für Leerzeichen zwischen chinesischem und lateinische
 
 ## Änderungen
 
+- **0.5.3** - A new icon, in the same look as the other official plugins.
 - **0.5.2** - Its page shows its list of changes in English in every language.
 - **0.5.1** - Its package lists the libraries it carries, with their licenses.
 - **0.5.0** - Each finding opens a card that names the rule and fixes that block (Alt+Enter), or sets it aside with Ignore (Textus 1.4.4).

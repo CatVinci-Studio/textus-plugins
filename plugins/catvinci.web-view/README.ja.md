@@ -22,6 +22,7 @@
 
 ## 更新履歴
 
+- **0.2.4** - A new icon, in the same look as the other official plugins.
 - **0.2.3** - Its page no longer says which devices it runs on: the store shows that.
 - **0.2.2** - Shorter help and empty-state text.
 - **0.2.1** - Its page now says in one sentence what it does, what it can do, and what changed in each version.

@@ -11,6 +11,7 @@ It needs Textus 1.3.0 or later. It asks for one permission, to read the editor, 
 
 ## Changes
 
+- **0.1.7** - A new icon, in the same look as the other official plugins.
 - **0.1.6** - Its page no longer says which devices it runs on: the store shows that.
 - **0.1.5** - The store description now opens with what the plugin does.
 - **0.1.4** - A command typed out whole comes first, so Enter keeps it (\in stays \in); a command without braces is written with a space after it; with Textus 1.3.13 the list closes once a command is written.

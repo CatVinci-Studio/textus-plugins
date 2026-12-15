@@ -10,6 +10,7 @@ Das Plugin fragt nach keinen Berechtigungen: Es liest nur die Datei, die Sie dam
 
 ## Änderungen
 
+- **0.1.4** - A new icon, in the same look as the other official plugins.
 - **0.1.3** - Its page is in every language Textus speaks.
 - **0.1.2** - The page follows Textus's language by itself. Needs Textus 1.4.3.
 - **0.1.1** - The page listens only to Textus: scripts in the HTML file it shows can't change what it displays.

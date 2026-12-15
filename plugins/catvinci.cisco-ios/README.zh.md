@@ -30,4 +30,5 @@ access-list 101 permit tcp any host 10.0.0.5 eq www
 
 ## 更新日志
 
+- **0.1.1** - Its icon is Cisco's own logo.
 - **0.1.0** - First version: Cisco IOS configurations coloured in code blocks. Needs Textus 1.4.7.

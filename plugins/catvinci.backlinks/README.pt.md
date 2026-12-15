@@ -39,6 +39,7 @@ A aba **Links bidirecionais** da barra lateral mostra o que aponta para o docume
 
 ## Alterações
 
+- **0.4.9** - A new icon, in the same look as the other official plugins.
 - **0.4.8** - Its page no longer says which devices it runs on: the store shows that.
 - **0.4.7** - Code kept for Textus versions it no longer runs on is gone.
 - **0.4.6** - The filter field and empty message follow Textus's language when you switch it. Needs Textus 1.4.3.

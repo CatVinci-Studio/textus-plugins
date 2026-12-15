@@ -30,4 +30,5 @@ None. It only gives Textus the language's rules; it runs no code.
 
 ## Changes
 
+- **0.1.1** - Its icon is Cisco's own logo.
 - **0.1.0** - First version: Cisco IOS configurations coloured in code blocks. Needs Textus 1.4.7.

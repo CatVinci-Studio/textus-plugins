@@ -16,6 +16,7 @@ En una tableta funciona con un teclado conectado. Pide un solo permiso, teclas d
 
 ## Cambios
 
+- **0.1.8** - Its icon is GNU Emacs's own logo.
 - **0.1.7** - Its page says that on a tablet it needs a keyboard, instead of which devices it runs on. It hears keys by the API's current name, and the old one on an older Textus.
 - **0.1.6** - C-x C-s and C-x C-g work again on Windows and Linux. The status bar shows Emacs only while it really has the keys.
 - **0.1.5** - Shorter help and empty-state text.

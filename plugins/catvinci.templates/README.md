@@ -19,6 +19,7 @@ It needs Textus 1.4.3 or later. It asks to read and write files in the open fold
 
 ## Changes
 
+- **0.5.7** - A new icon, in the same look as the other official plugins.
 - **0.5.6** - Its page no longer says which devices it runs on: the store shows that. It names the Textus it needs, 1.4.3.
 - **0.5.5** - Sorts names with Textus's own order instead of a copy of it, so the package is smaller. Needs Textus 1.4.3.
 - **0.5.4** - A taken name gets the next free one as the file is written, never a clash (Textus 1.4.3).
