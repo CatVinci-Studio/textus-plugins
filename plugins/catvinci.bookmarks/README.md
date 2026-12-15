@@ -20,6 +20,7 @@ When the open folder is an Obsidian vault (it has a `.obsidian` folder):
 
 ## Changes
 
+- **0.4.7** - A new icon, in the same look as the other official plugins.
 - **0.4.6** - Its page shows its list of changes in English in every language.
 - **0.4.5** - The filter field and empty message follow Textus's language when you switch it. Needs Textus 1.4.3.
 - **0.4.4** - Obsidian's bookmarks are listed as before but no longer written: Textus 1.4 keeps plugins out of `.obsidian`. Needs Textus 1.4.0.

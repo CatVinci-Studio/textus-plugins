@@ -14,6 +14,7 @@ Textus 1.3.12 以降が必要です。求める権限は 1 つだけで、区切
 
 ## 更新履歴
 
+- **0.1.5** - A new icon, in the same look as the other official plugins.
 - **0.1.4** - Its page is in every language Textus speaks. It no longer says 25 and 5 minutes: both lengths are yours to set.
 - **0.1.3** - Quick clicks no longer lose one; a new focus or break length shows on a timer not yet started; the clock grows and shrinks with the timer.
 - **0.1.2** - A click on the timer starts and pauses it again (it did nothing in 0.1.0 and 0.1.1).

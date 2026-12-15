@@ -30,4 +30,5 @@ Keine. Es gibt Textus nur die Regeln der Sprache und führt keinen Code aus.
 
 ## Änderungen
 
+- **0.1.1** - Its icon is Cisco's own logo.
 - **0.1.0** - First version: Cisco IOS configurations coloured in code blocks. Needs Textus 1.4.7.

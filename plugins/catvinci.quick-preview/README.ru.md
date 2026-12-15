@@ -11,6 +11,7 @@
 
 ## Изменения
 
+- **0.2.5** - A new icon, in the same look as the other official plugins.
 - **0.2.4** - Its page says that on a tablet it needs a mouse or trackpad, instead of which devices it runs on.
 - **0.2.3** - The store description now opens with what the plugin does.
 - **0.2.2** - A link to a nested heading (`[[Note#A#B]]`) shows that heading's section, as a click opens it. Needs Textus 1.4.0.

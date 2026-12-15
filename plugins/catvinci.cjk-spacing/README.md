@@ -21,6 +21,7 @@ Puts a space between Chinese or Japanese text and Latin letters or numbers.
 
 ## Changes
 
+- **0.3.2** - A new icon, in the same look as the other official plugins.
 - **0.3.1** - Its page shows its list of changes in English in every language.
 - **0.3.0** - From Textus 1.4.4, a paragraph missing a space between CJK and Latin text is underlined; its card adds the spaces. Turn it off in the plugin's settings.
 - **0.2.4** - A code block inside a longer fence (```` holding ```) is left alone.

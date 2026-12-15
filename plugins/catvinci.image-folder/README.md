@@ -13,6 +13,7 @@ It handles PNG, JPEG, GIF, WebP, AVIF, BMP, SVG, ICO, HEIC and TIFF pictures. It
 
 ## Changes
 
+- **0.1.9** - A new icon, in the same look as the other official plugins.
 - **0.1.8** - Its page no longer says which devices it runs on: the store shows that. It names the Textus it needs, 1.4.0.
 - **0.1.7** - The store description now opens with what the plugin does.
 - **0.1.6** - Adding many pictures at once (a sync, a folder copied in) no longer reads the open document over and over.

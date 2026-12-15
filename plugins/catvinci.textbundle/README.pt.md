@@ -14,5 +14,6 @@ Nenhuma. Ele só diz ao Textus quais pastas são documentos; não lê nada sozin
 
 ## Alterações
 
+- **0.1.2** - A new icon, in the same look as the other official plugins.
 - **0.1.1** - Its page is in every language Textus speaks. Needs Textus 1.4.6 itself, not a test version of it.
 - **0.1.0** - First version: a .textbundle folder opens as one document. Needs Textus 1.4.6.

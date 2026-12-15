@@ -17,6 +17,7 @@ Guarda cada salvamento de um documento como uma versão, para ver o que mudou e 
 
 ## Alterações
 
+- **0.5.2** - A new icon, in the same look as the other official plugins.
 - **0.5.1** - Its page shows its list of changes in English in every language.
 - **0.5.0** - From Textus 1.4.4 the versions other plugins keep of a document - Cloud Sync's - are listed too, each under its source's name, to compare and restore like the rest.
 - **0.4.1** - Restore is one word, so its button fits a narrow sidebar in every language.

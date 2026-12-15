@@ -11,4 +11,5 @@
 
 ## 更新日志
 
+- **0.1.1** - A new icon, in the same look as the other official plugins.
 - **0.1.0** - First version: keywords of 20 languages and the words near the caret.

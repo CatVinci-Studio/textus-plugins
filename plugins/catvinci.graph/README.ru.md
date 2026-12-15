@@ -25,6 +25,7 @@
 
 ## Изменения
 
+- **0.5.12** - A new icon, in the same look as the other official plugins.
 - **0.5.11** - With Textus 1.4.11, Cmd + and Cmd - (Ctrl on Windows) and a pinch over the graph's tab zoom the graph.
 - **0.5.10** - By touch, a first tap on a note lights it and its links and a second opens it; notes are easier to hit with a finger, and a second finger zooms instead of also moving the graph. Its settings open in Textus's own popover.
 - **0.5.9** - Esc while dragging a note or the view puts it back, and a touch the system cancels no longer leaves a drag stuck.

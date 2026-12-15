@@ -27,6 +27,7 @@ It asks only for **Tools for Textus AI**, so Textus AI can check a block before 
 
 ## Changes
 
+- **0.3.7** - A new icon, in the same look as the other official plugins.
 - **0.3.6** - Its page no longer says which devices it runs on: the store shows that.
 - **0.3.5** - Its package lists the libraries it carries, with their licenses.
 - **0.3.4** - A very long diagram shrinks only as far as its labels stay readable, then scrolls sideways (a phone).

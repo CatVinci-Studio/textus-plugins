@@ -1,1 +1,2 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="#d0582a" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M2.5 12h19"/><circle cx="5.5" cy="12" r="1.8"/><circle cx="12" cy="12" r="1.8"/><circle cx="18.5" cy="12" r="1.8"/><path d="M5.5 10V5.5M12 14v4.5M18.5 10V5.5"/></svg>
+<!-- @license lucide-static v1.91.0 - ISC -->
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><rect width="64" height="64" rx="14" fill="#d0582a"/><g transform="translate(13 13) scale(1.5833)" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10 6h8" /><path d="M12 16h6" /><path d="M3 3v16a2 2 0 0 0 2 2h16" /><path d="M8 11h7" /></g></svg>
