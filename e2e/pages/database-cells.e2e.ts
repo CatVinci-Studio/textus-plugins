@@ -258,6 +258,26 @@ test("a value saved draws only its own cell again, not the table; the selection 
   await expect(cellOf(page, 8, "owner")).toHaveClass(/active/);
 });
 
+test("a title renamed (its note's path too) fills its row anew in place: no other cell is drawn again", async ({ page }) => {
+  await table(page);
+  await page.evaluate(() => document.querySelectorAll(".tx-table tbody td").forEach((td) => ((td as HTMLElement & { mark?: boolean }).mark = true)));
+  await cellOf(page, 2, "name").dblclick();
+  await page.keyboard.type("Plan");
+  await page.keyboard.press("Enter");
+  expect(await sets(page)).toEqual([{ type: "renamePage", rel: "Tasks/Task 03.md", title: "Plan" }]);
+  const back = data(12);
+  back.data.rows[2] = { ...back.data.rows[2], rel: "Tasks/Plan.md", name: "Plan" };
+  await receive(page, back);
+  const fresh = await page.evaluate(() => [...document.querySelectorAll(".tx-table tbody tr[data-rel] td")].filter((td) => !(td as HTMLElement & { mark?: boolean }).mark).length);
+  expect(fresh).toBe(0);
+  await expect(page.locator(".tx-table tbody tr[data-rel]").nth(2)).toHaveAttribute("data-rel", "Tasks/Plan.md");
+  await expect(cellOf(page, 2, "name")).toHaveText("Plan");
+  // Still selected, and the keys go on from it.
+  await expect(page.locator(".tx-table td.active")).toHaveCount(1);
+  await page.keyboard.press("ArrowRight");
+  await expect(cellOf(page, 2, "status")).toHaveClass(/active/);
+});
+
 test("a checkbox toggles by a click on it or Space; a select's menu opens on Enter", async ({ page }) => {
   const asked: unknown[] = [];
   await page.exposeFunction("__asked", (items: unknown) => asked.push(items));
