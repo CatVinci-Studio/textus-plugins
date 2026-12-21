@@ -331,6 +331,7 @@
     stale = false;
     tables.patch(drawn, data);
     drawn = data;
+    grid.restore();
   }
   function drawBody() {
     stale = false;

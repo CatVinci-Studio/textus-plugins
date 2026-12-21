@@ -112,7 +112,8 @@
         "language": "base",
         "title": "%name%",
         "frame": "none",
-        "size": "interface"
+        "zoom": "fixed",
+        "width": "full"
       }
     ],
     "aiTools": [

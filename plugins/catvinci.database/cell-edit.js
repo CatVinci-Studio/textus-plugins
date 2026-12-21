@@ -23,46 +23,82 @@ window.databaseCellEdit = function (page) {
     return Math.max(0, ...text.split("\n").map((line) => measure.measureText(line).width));
   }
 
+  /** Where the text of `td` starts, from the cell's own edge (page px):
+   *  the field's text is put exactly there, so nothing moves as it opens. */
+  function textAt(td, style) {
+    const node = td.querySelector(".name") || td;
+    const text = [...node.childNodes].find((n) => n.nodeType === 3 && n.data.trim());
+    const box = td.getBoundingClientRect();
+    const zoom = window.databaseFloat.zoomOf(td);
+    const line = parseFloat(style.lineHeight) || parseFloat(style.fontSize) * 1.5;
+    if (!text) return { left: parseFloat(style.paddingLeft), top: Math.max(0, (td.offsetHeight - line) / 2), line };
+    const range = document.createRange();
+    range.selectNodeContents(text);
+    const glyphs = range.getBoundingClientRect();
+    // The line box's top: the glyphs sit in the middle of its leading.
+    const top = (glyphs.top - box.top) / zoom - (line - glyphs.height / zoom) / 2;
+    return { left: (glyphs.left - box.left) / zoom, top: Math.max(0, top), line };
+  }
+
+  /** The editor's size now, in page px, so following a scroll reads none. */
+  let size = { wide: 0, tall: 0 };
   /** The field laid over `td`: its type and inner margins, the text where
    *  the cell has it; wider than the cell for a longer value, up to the
    *  page's width, then wrapping and growing down. The title's room for
-   *  its open button isn't kept while it is edited. */
+   *  its open button isn't kept while it is edited. Read first, then
+   *  written, then read once for its height: two layouts in all. */
   function layOver(td) {
     const style = getComputedStyle(td);
-    for (const p of ["fontFamily", "fontSize", "fontWeight", "lineHeight", "letterSpacing"]) editor.style[p] = style[p];
-    const side = style.paddingLeft;
-    editor.style.paddingLeft = editor.style.paddingRight = side;
-    const line = parseFloat(style.lineHeight) || parseFloat(style.fontSize) * 1.5;
-    const pad = Math.max(0, (td.offsetHeight - line) / 2);
-    editor.style.paddingTop = editor.style.paddingBottom = pad + "px";
+    const at = textAt(td, style);
+    const cellWide = td.offsetWidth;
+    const cellTall = td.offsetHeight;
     const zoom = window.databaseFloat.zoomOf(td);
-    const room = window.innerWidth / zoom;
-    const most = Math.max(td.offsetWidth, Math.min(room, parseFloat(style.fontSize) * 32));
-    const want = textWidth(editor.value) + 2 * parseFloat(side) + parseFloat(style.fontSize);
-    editor.style.width = Math.min(most, Math.max(td.offsetWidth, want)) + "px";
+    const font = parseFloat(style.fontSize);
+    for (const p of ["fontFamily", "fontSize", "fontWeight", "lineHeight", "letterSpacing", "fontFeatureSettings"]) editor.style[p] = style[p];
+    editor.style.lineHeight = at.line + "px";
+    editor.style.paddingLeft = editor.style.paddingRight = at.left + "px";
+    editor.style.paddingTop = at.top + "px";
+    editor.style.paddingBottom = Math.max(0, cellTall - at.top - at.line) + "px";
+    const most = Math.max(cellWide, Math.min(window.innerWidth / zoom, font * 32));
+    const want = textWidth(editor.value) + 2 * at.left + font;
+    const wide = Math.min(most, Math.max(cellWide, want));
+    editor.style.width = wide + "px";
     editor.style.height = "auto";
     editor.style.maxHeight = window.innerHeight / zoom + "px";
-    editor.style.height = Math.max(td.offsetHeight, editor.scrollHeight) + "px";
-    window.databaseFloat.place(editor, td, { cover: true });
+    const tall = Math.max(cellTall, editor.scrollHeight);
+    editor.style.height = tall + "px";
+    size = { wide, tall };
+    window.databaseFloat.place(editor, td, { cover: true, size });
   }
+  /** The field, unseen, at the start of `td`'s text: one rectangle read and
+   *  a transform written, no layout - the selection moves at the pointer's
+   *  pace. An input method's words open there. */
+  function sinkOver(td) {
+    const box = td.getBoundingClientRect();
+    const zoom = window.databaseFloat.zoomOf(td);
+    editor.style.transform = "translate(" + box.left / zoom + "px, " + box.top / zoom + "px)";
+  }
+  /** As the rows scroll (once a frame): the field goes with its cell, and
+   *  out of sight with it. */
   const again = () => {
     if (!cell || !cell.isConnected) return;
-    // Scrolled out of the table's sight: the field goes out of it too.
     const body = document.getElementById("body").getBoundingClientRect();
     const at = cell.getBoundingClientRect();
-    editor.style.visibility = at.bottom < body.top || at.top > body.bottom ? "hidden" : "";
-    layOver(cell);
+    const hidden = at.bottom < body.top || at.top > body.bottom;
+    if (editor.style.visibility !== (hidden ? "hidden" : "")) editor.style.visibility = hidden ? "hidden" : "";
+    if (edit) window.databaseFloat.place(editor, cell, { cover: true, size });
+    else sinkOver(cell);
   };
 
   /** The field over `td`, unseen, holding the keys while it is selected. */
   function waitOver(td) {
     if (edit) return;
     cell = td;
-    editor.classList.add("sink");
-    editor.value = "";
-    layOver(td);
+    if (!editor.classList.contains("sink")) editor.classList.add("sink");
+    if (editor.value) editor.value = "";
+    sinkOver(td);
     if (!unfollow) unfollow = window.databaseFloat.follow(again);
-    editor.focus({ preventScroll: true });
+    if (document.activeElement !== editor) editor.focus({ preventScroll: true });
   }
   /** No cell selected: the field put away. */
   function away() {
@@ -99,6 +135,7 @@ window.databaseCellEdit = function (page) {
       td.classList.remove("editing");
       editor.classList.add("sink");
       editor.setAttribute("aria-hidden", "true");
+      for (const p of ["width", "height", "paddingTop", "paddingBottom", "paddingLeft", "paddingRight"]) editor.style[p] = "";
       // One line: what was pasted across lines is one too.
       const typedText = editor.value.replace(/\s*\n\s*/g, " ").trim();
       editor.value = "";

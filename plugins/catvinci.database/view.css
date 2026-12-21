@@ -1,12 +1,24 @@
 /* A database block's page: layout only. Every control is Textus's own
    (tx- classes, design-language.md 15.4); this file places them, with
    tokens only. */
+/* Drawn at the interface's size, whatever the document's zoom or text
+   size (the block's zoom: fixed), and as dense as Notion's databases:
+   text, tags and the bar's controls at the list size (14 px at Medium),
+   icons as tall as that text, controls a step shorter than Textus's own.
+   Every size follows Interface Size through these tokens. */
 html,
 body {
+  --text-body: var(--text-list);
+  --text-secondary: var(--text-list);
+  --text-control: var(--text-list);
+  /* 14 px of the icons' 18: Chromium 105 divides no length by a length. */
+  --icon-scale: 0.78;
+  --control-height-sm: calc(var(--control-height) - 2px);
+  --icon-button-s: calc(var(--text-list) + var(--space-2) + 2px);
   margin: 0;
   background: transparent;
   font-family: var(--font-sans);
-  font-size: var(--text-body);
+  font-size: var(--text-list);
   color: var(--ui-text);
 }
 /* A column: the bar and its notes, then #body, the one scroller, holding
@@ -100,6 +112,8 @@ body.in-tab #bar {
   white-space: nowrap;
 }
 #views {
+  /* The view tabs' words as the rest of the bar's, not a caption's. */
+  --text-footnote: var(--text-list);
   flex-wrap: nowrap;
 }
 #view-pick {
@@ -120,7 +134,9 @@ body.in-tab #bar {
   display: inline-flex;
 }
 .rules-popover {
-  position: absolute;
+  position: fixed;
+  top: 0;
+  left: 0;
   z-index: 10;
   display: flex;
   flex-wrap: wrap;
@@ -225,7 +241,7 @@ body.in-tab #bar {
 .tx-table tr.new-row td {
   padding: var(--space-1) var(--space-2);
 }
-.tx-table th .tx-icon:last-child:not(:first-child) {
+.tx-table th .tx-icon:not(:first-child) {
   margin: 0 0 0 var(--space-1);
 }
 .tx-table :is(th, td).plus {
@@ -237,24 +253,46 @@ body.in-tab #bar {
    whatever the block's width or the values; the block scrolls sideways
    when they don't fit. A column dragged wider keeps its own width (on its
    cells). A table of no width of its own is laid out by its head alone:
-   the columns' widths, not shared out across the block. */
+   the columns' widths, not shared out across the block. Notion's sizes at
+   Medium: a column 200 px, the title's 280, a line of text 20 px with 6 px
+   above and below it and 8 px at its sides - a row 33 px with its hairline,
+   the head 32. */
 .tx-table {
+  --cell-x: var(--space-2);
+  --cell-y: calc(var(--space-1) + 2px);
+  --cell-line: calc(var(--text-list) + var(--cell-y));
   width: 0;
   table-layout: fixed;
 }
+.tx-table :is(th, td) {
+  height: auto;
+  padding: var(--cell-y) var(--cell-x);
+  line-height: var(--cell-line);
+}
 .tx-table th {
-  width: 12.5em;
+  box-sizing: border-box;
+  width: calc(var(--text-list) * 100 / 7);
+  height: calc(var(--cell-line) + 2 * var(--cell-y));
+  padding-block: calc(var(--cell-y) - 0.5px);
+  font-weight: 400;
 }
 .tx-table th[data-key="name"] {
-  width: 17.5em;
+  width: calc(var(--text-list) * 20);
 }
 .tx-table th.plus {
   width: var(--space-8);
 }
-/* One line a row: a value longer than its cell is cut short, whole on
-   hover (its title) or when the cell is edited. */
-.tx-table td {
-  height: calc(var(--control-height-sm) + var(--space-2));
+/* The icons a line tall, centred on the head's name. */
+.tx-table th .tx-icon {
+  vertical-align: calc((var(--cell-line) - var(--text-list)) / -2 + 1px);
+}
+/* A tag is taller than a line of text: its cell gives it the room from
+   its own margins, so the row stays as tall as the others. */
+.tx-table td:is(.cell-select, .cell-tags) {
+  padding-block: calc(var(--cell-y) - 1px);
+}
+.tx-table td > :is(.tx-tag, .tags) {
+  vertical-align: top;
 }
 .tx-table td.cell,
 .tx-table td.title {
@@ -274,13 +312,13 @@ body.in-tab #bar {
 }
 .tx-table td.title {
   /* Sticky (above), it holds its open button too. */
-  padding-right: calc(var(--control-height-sm) + var(--space-3));
+  padding-right: calc(var(--icon-button-s) + var(--space-2));
   font-weight: 500;
   cursor: default;
 }
 .tx-table td.title .open {
   position: absolute;
-  top: var(--space-1);
+  top: calc(50% - var(--icon-button-s) / 2);
   right: var(--space-1);
   opacity: 0;
 }
@@ -331,6 +369,8 @@ body.in-tab #bar {
 textarea.cell-editor,
 textarea.cell-editor:focus {
   position: fixed;
+  top: 0;
+  left: 0;
   z-index: 9;
   box-sizing: border-box;
   min-height: 0;
@@ -347,7 +387,12 @@ textarea.cell-editor:focus {
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
+/* Unseen, it is a sliver at the cell's corner, moved by a transform. */
 textarea.cell-editor.sink {
+  width: 2px;
+  height: var(--space-4);
+  padding: 0;
+  overflow: hidden;
   opacity: 0;
   pointer-events: none;
   caret-color: transparent;

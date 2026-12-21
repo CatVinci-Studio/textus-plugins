@@ -280,6 +280,17 @@ test("a checkbox toggles by a click on it or Space; a select's menu opens on Ent
   await expect.poll(async () => (await sets(page)).at(-1)).toEqual({ type: "set", rel: "Tasks/Task 01.md", key: "status", value: "Done" });
 });
 
+test("a click on a cell partly out of sight selects it where it is: the rows don't scroll under the pointer", async ({ page }) => {
+  await page.setViewportSize({ width: 700, height: 400 });
+  await table(page);
+  const due = cellOf(page, 1, "due");
+  const box = (await due.boundingBox())!;
+  expect(box.x + box.width).toBeGreaterThan(700);
+  await page.mouse.dblclick(box.x + 10, box.y + box.height / 2);
+  expect(await page.evaluate(() => document.getElementById("body")!.scrollLeft)).toBe(0);
+  await expect(due).toHaveClass(/editing/);
+});
+
 test("a click outside the table lets the selection go", async ({ page }) => {
   await table(page);
   await cellOf(page, 0, "owner").click();

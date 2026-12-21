@@ -17,22 +17,35 @@ window.databaseGrid = function (page) {
   let lastAt = null;
   let pasting = false;
 
-  const trs = () => [...body.querySelectorAll(".tx-table tbody tr[data-rel]")];
-  const keys = () => ["name"].concat(page.data.columns);
+  /** The rows drawn and where each is, read once a drawing: a move looks
+   *  nothing up in the page. */
+  let rows = null;
+  function index() {
+    const tbody = body.querySelector(".tx-table tbody");
+    if (rows && rows.tbody === tbody && rows.tbody) return rows;
+    const list = tbody ? [...tbody.querySelectorAll(":scope > tr[data-rel]")] : [];
+    rows = { tbody, list, at: new Map(list.map((tr, i) => [tr.dataset.rel, i])), keys: ["name"].concat(page.data ? page.data.columns : []) };
+    return rows;
+  }
+  /** Drawn again, or its rows renamed: read anew when next asked. */
+  const forget = () => (rows = null);
+  const trs = () => index().list;
+  const keys = () => index().keys;
   const rowOf = (rel) => page.data.rows.find((r) => r.rel === rel);
   function at(td) {
     const tr = td && td.closest("tr[data-rel]");
     return tr && td.dataset.key ? { rel: tr.dataset.rel, key: td.dataset.key } : null;
   }
   function posOf(cell) {
-    const r = trs().findIndex((tr) => tr.dataset.rel === cell.rel);
+    const r = index().at.get(cell.rel);
     const c = keys().indexOf(cell.key);
-    return r < 0 || c < 0 ? null : { r, c };
+    return r === undefined || c < 0 ? null : { r, c };
   }
+  /** A row's cells are in the columns' order, the title first. */
   function tdAt(r, c) {
     const tr = trs()[r];
-    const key = keys()[c];
-    return tr && key !== undefined ? tr.querySelector('td[data-key="' + CSS.escape(key) + '"]') : null;
+    const td = tr && tr.children[c];
+    return td && td.dataset.key === keys()[c] ? td : null;
   }
   const tdOf = (cell) => {
     const p = cell && posOf(cell);
@@ -48,17 +61,35 @@ window.databaseGrid = function (page) {
   /** A cell a change can't reach: a formula's, a file's own, the title (renamed only). */
   const fixed = (key) => key === "name" || page.isFormula(key) || /^file\./.test(key);
 
+  /** The cells marked now and how ("active", "in-range" or both), so a
+   *  move touches only the cells whose marks change. */
+  let painted = new Map();
   function paint() {
-    for (const td of body.querySelectorAll(".tx-table td.active, .tx-table td.in-range")) td.classList.remove("active", "in-range");
+    const next = new Map();
     const b = block();
-    if (!b) return;
-    if (b.top !== b.bottom || b.left !== b.right)
-      for (let r = b.top; r <= b.bottom; r++) for (let c = b.left; c <= b.right; c++) tdAt(r, c)?.classList.add("in-range");
-    tdOf(active)?.classList.add("active");
+    if (b) {
+      if (b.top !== b.bottom || b.left !== b.right)
+        for (let r = b.top; r <= b.bottom; r++) for (let c = b.left; c <= b.right; c++) {
+          const td = tdAt(r, c);
+          if (td) next.set(td, "in-range");
+        }
+      const td = tdOf(active);
+      if (td) next.set(td, next.has(td) ? "active in-range" : "active");
+    }
+    for (const [td, was] of painted) if (!next.has(td)) td.classList.remove(...was.split(" "));
+    for (const [td, now] of next) {
+      const was = painted.get(td);
+      if (was === now && td.classList.contains(now.split(" ")[0])) continue;
+      td.classList.remove("active", "in-range");
+      td.classList.add(...now.split(" "));
+    }
+    painted = next;
   }
 
   /** `cell` selected (`extend`: the block from the anchor to it). */
-  function select(cell, extend) {
+  /** `byPointer`: the table doesn't scroll under the pointer, or the click
+   *  (a double click's second, a box's) would land on another cell. */
+  function select(cell, extend, byPointer) {
     if (!cell) return;
     if (edit.editing()) edit.away();
     active = cell;
@@ -67,7 +98,7 @@ window.databaseGrid = function (page) {
     paint();
     const td = tdOf(cell);
     if (!td) return;
-    td.scrollIntoView({ block: "nearest", inline: "nearest" });
+    if (!byPointer) td.scrollIntoView({ block: "nearest", inline: "nearest" });
     edit.waitOver(td);
   }
   function clear() {
@@ -77,6 +108,8 @@ window.databaseGrid = function (page) {
   }
   /** Drawn anew: the same cell selected, or the one where it was. */
   function restore() {
+    forget();
+    for (const td of [...painted.keys()]) if (!td.isConnected) painted.delete(td);
     if (!active) return;
     const held = document.activeElement === editor;
     let td = tdOf(active);
@@ -272,21 +305,22 @@ window.databaseGrid = function (page) {
   body.addEventListener("mousedown", (e) => {
     const cell = at(e.target.closest(".tx-table tbody td"));
     if (!cell) return;
-    // The focus stays in the field over the cell; no text is chosen.
-    if (!e.target.closest("a, button, input")) e.preventDefault();
-    select(cell, e.shiftKey);
+    // The focus stays in the field over the cell (a box in it too, which
+    // toggles on its click); no text is chosen.
+    if (!e.target.closest("a, button")) e.preventDefault();
+    select(cell, e.shiftKey, true);
     dragging = e.button === 0;
   });
   body.addEventListener("mouseover", (e) => {
     if (!dragging) return;
     const cell = at(e.target.closest(".tx-table tbody td"));
-    if (cell && active && (cell.rel !== active.rel || cell.key !== active.key)) select(cell, true);
+    if (cell && active && (cell.rel !== active.rel || cell.key !== active.key)) select(cell, true, true);
   });
   window.addEventListener("mouseup", () => (dragging = false));
   body.addEventListener("dblclick", (e) => {
     const cell = at(e.target.closest(".tx-table tbody td"));
     if (!cell || e.target.closest("a, button, input")) return;
-    select(cell);
+    select(cell, false, true);
     activate(false);
   });
   body.addEventListener("click", (e) => {
@@ -294,12 +328,12 @@ window.databaseGrid = function (page) {
     const cell = box && at(box.closest("td"));
     if (!cell || fixed(cell.key)) return;
     e.preventDefault();
-    select(cell);
+    select(cell, false, true);
     activate(false);
   });
   // Reached by Tab from the page: the cell selected.
   body.addEventListener("focusin", (e) => {
-    const cell = at(e.target.closest(".tx-table tbody td"));
+    const cell = e.target.matches(".tx-table tbody td") && at(e.target);
     if (cell) select(cell);
   });
   // A click anywhere else lets the selection go.

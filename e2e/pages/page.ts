@@ -20,11 +20,17 @@ function file(plugin: string, name: string) {
   return read(lib ? lib.replace(/^\.\//, "") : `plugins/${plugin}/${name}`);
 }
 
-/** The Textus app's checkout: TEXTUS_APP_DIR, or `app/` beside this
- *  repository's folder (the workspace's layout); null without one. */
+/** The Textus app's checkout: TEXTUS_APP_DIR, or an `app/` beside this
+ *  repository's folder or a folder above it (the workspace's layout, a
+ *  worktree inside it too); null without one. */
 export function appDir(): string | null {
-  const dir = process.env.TEXTUS_APP_DIR || new URL("../app/", root).pathname;
-  return existsSync(dir + "/src/ui/tokens/ds-base.css") ? dir.replace(/\/$/, "") : null;
+  const has = (dir: string) => existsSync(dir + "/src/ui/tokens/ds-base.css");
+  if (process.env.TEXTUS_APP_DIR) return has(process.env.TEXTUS_APP_DIR) ? process.env.TEXTUS_APP_DIR.replace(/\/$/, "") : null;
+  for (let up = "../"; up.length <= 18; up += "../") {
+    const dir = new URL(up + "app", root).pathname;
+    if (has(dir)) return dir;
+  }
+  return null;
 }
 function appParts() {
   const dir = appDir();
@@ -32,7 +38,7 @@ function appParts() {
   const r = (p: string) => readFileSync(`${dir}/src/${p}`, "utf8");
   // Its stylesheets' own @imports inlined, as the app's build does.
   const read = (p: string): string => r(p).replace(/^@import "\.\/([^"]+)";$/gm, (_m, f) => read(p.replace(/[^/]+$/, f)));
-  const css = ["ui/tokens/ui-sizes.css", "ui/tokens/ds-base.css", "ui/controls/components.css", "ui/controls/controls.css", "panels/plugins/host/runtime/plugin-ui.css"].map(read).join("\n");
+  const css = ["ui/tokens/base.css", "ui/tokens/design-system.css", "ui/controls/components.css", "ui/controls/icon-masks.css", "ui/controls/controls.css", "panels/plugins/host/runtime/plugin-ui.css"].map(read).join("\n");
   const kit = r("panels/plugins/host/runtime/page-kit.js").replace(/<\/script/g, "<\\/script");
   return {
     css: `<style>${css}</style>`,
@@ -52,7 +58,7 @@ export function html(plugin: string, page: string, options: { inTab?: boolean; a
     out = out.replace("<head>", `<head>${app.css}`).replace("</head>", `${app.kit}</head>`);
   }
   const stub = `<script>(${apiStub.toString()})(${JSON.stringify(strings)}, ${JSON.stringify(options.api ?? "1.13")});</script>`;
-  return out.replace("<head>", `<head>${stub}<style>:root{--ui-accent:rgb(0, 102, 255);--ui-text:rgb(20, 20, 20);--space-1:4px;--space-2:8px;--control-height:28px;--control-height-sm:24px}.tx-table{border-collapse:collapse}.tx-table td,.tx-table th{border:1px solid #ddd;padding:0 8px}.tx-table-grip{display:inline-block;width:12px;height:8px}</style>`);
+  return out.replace("<head>", `<head>${stub}<style>:root{--ui-accent:rgb(0, 102, 255);--ui-text:rgb(20, 20, 20);--space-1:4px;--space-2:8px;--control-height:28px;--control-height-sm:24px;--text-list:14px;--text-body:16px;--space-3:12px;--space-4:16px;--space-8:32px}.tx-table{border-collapse:collapse}.tx-table td,.tx-table th{border:1px solid #ddd;padding:0 8px}.tx-table-grip{display:inline-block;width:12px;height:8px}</style>`);
 }
 
 /** Runs in the page, before its scripts. */

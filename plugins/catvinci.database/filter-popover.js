@@ -125,10 +125,11 @@ window.databaseFilterPopover = function (page) {
       clear,
     );
     draw();
-    const at = chip.getBoundingClientRect();
-    open.style.left = at.left + window.scrollX + "px";
-    open.style.top = at.bottom + window.scrollY + 8 + "px";
+    // On the page's own screen, under its chip or over it where there is
+    // no room below: placed, it makes the block no taller.
     document.body.append(open);
+    const side = window.databaseFloat.place(open, chip, { gap: 8, stay: true });
+    open.setAttribute("data-bubble-tail", side === "above" ? "bottom" : "top");
     document.addEventListener("pointerdown", outside, true);
     document.addEventListener("keydown", escape, true);
   }

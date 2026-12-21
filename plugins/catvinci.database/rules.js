@@ -162,10 +162,11 @@ window.databaseRules = function (page) {
     if (folded) return closeFolded();
     folded = el("div", { class: "tx-bubble rules-popover", "data-bubble-tail": "top", role: "dialog", "aria-label": button.textContent }, ...rules());
     folded.addEventListener("click", (e) => e.target.closest(".tx-chip") && closeFolded());
-    const at = button.getBoundingClientRect();
-    folded.style.left = at.left + window.scrollX + "px";
-    folded.style.top = at.bottom + window.scrollY + 8 + "px";
+    // On the page's own screen, under its chip or over it where there is
+    // no room below: placed, it makes the block no taller.
     document.body.append(folded);
+    const side = window.databaseFloat.place(folded, button, { gap: 8, stay: true });
+    folded.setAttribute("data-bubble-tail", side === "above" ? "bottom" : "top");
     document.addEventListener("pointerdown", outside, true);
     document.addEventListener("keydown", escape, true);
   }

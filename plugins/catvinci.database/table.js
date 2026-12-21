@@ -76,30 +76,44 @@ window.databaseTable = function (page) {
     const td = tr && tr.querySelector('td[data-key="' + CSS.escape(key) + '"]');
     const row = page.data.rows.find((r) => r.rel === rel);
     if (!td || !row) return;
-    const keep = [td.classList.contains("active"), td.classList.contains("in-range"), td.classList.contains("editing")];
-    if (key === "name") fillTitle(td, row);
-    else fill(td, row, key);
-    td.classList.toggle("active", keep[0]);
-    td.classList.toggle("in-range", keep[1]);
-    td.classList.toggle("editing", keep[2]);
+    keepMarks(td, () => (key === "name" ? fillTitle(td, row) : fill(td, row, key)));
   }
 
-  /** Whether `next` draws as the table `was` does but for its values: the
-   *  same rows in the same order, columns, view and rules. */
+  /** Whether `next` draws as the table `was` does but for its rows'
+   *  values: as many rows shown, the same columns, view and rules. Which
+   *  note each row is may change (a title renamed, a value sorted anew):
+   *  the rows are filled anew by their place. */
   function sameTable(was, next) {
     if (!was || !next || was.error || next.error || was.missing || next.missing || next.plugin || was.plugin) return false;
     if (next.spec.view !== "table" || was.spec.view !== "table") return false;
     const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
     if (!same(was.spec, next.spec) || !same(was.columns, next.columns) || !same(was.types, next.types) || was.index !== next.index) return false;
-    if (was.rows.length !== next.rows.length) return false;
-    return was.rows.every((r, i) => r.rel === next.rows[i].rel && r.name === next.rows[i].name && r.props.icon === next.rows[i].props.icon);
+    return was.rows.length === next.rows.length;
   }
-  /** The cells whose values differ from what is drawn, drawn anew. */
+  /** Each row drawn filled with `next`'s row in its place, only the cells
+   *  whose note or value changed drawn again. */
   function patch(was, next) {
     const same = (a, b) => JSON.stringify(a === undefined ? null : a) === JSON.stringify(b === undefined ? null : b);
-    next.rows.forEach((row, i) => {
-      for (const key of next.columns) if (!same(was.rows[i].props[key], row.props[key])) redraw(row.rel, key);
+    const trs = document.querySelectorAll(".tx-table tbody > tr[data-rel]");
+    trs.forEach((tr, i) => {
+      const row = next.rows[i];
+      const old = was.rows[i];
+      if (!row || !old) return;
+      const moved = old.rel !== row.rel;
+      if (moved) tr.dataset.rel = row.rel;
+      const cells = tr.children;
+      if (moved || old.name !== row.name || old.props.icon !== row.props.icon) keepMarks(cells[0], () => fillTitle(cells[0], row));
+      next.columns.forEach((key, c) => {
+        const td = cells[c + 1];
+        if (td && (moved || !same(old.props[key], row.props[key]))) keepMarks(td, () => fill(td, row, key));
+      });
     });
+  }
+  /** `draw` done to `td`, the selection's and the edit's marks kept. */
+  function keepMarks(td, draw) {
+    const keep = ["active", "in-range", "editing"].filter((c) => td.classList.contains(c));
+    draw();
+    for (const c of keep) td.classList.add(c);
   }
 
   /** A select's or multi-select's options, in Textus's menu: one picked,
