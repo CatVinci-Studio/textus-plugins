@@ -149,12 +149,16 @@ window.databaseGrid = function (page) {
       else if (how === "back") step(-1);
       else if (how !== "blur") select(active);
     };
-    if (key === "name") return edit.editCell(td, row.name, "text", (text) => page.renamePage(row, text), done, typed);
+    // Edited, the cell comes whole into sight first (a click selecting it
+    // never scrolls): the field opens on its text, not shifted in.
+    const whole = () => td.scrollIntoView({ block: "nearest", inline: "nearest" });
+    if (key === "name") return whole(), edit.editCell(td, row.name, "text", (text) => page.renamePage(row, text), done, typed);
     if (fixed(key)) return;
     const type = page.typeOf(key);
     if (type === "checkbox") return typed ? null : history.change([{ rel: row.rel, key, value: row.props[key] !== true }]);
     if (type === "select" || type === "tags") return typed ? null : page.optionsMenu(td, row, key);
     const kind = type === "date" ? "date" : type === "number" ? "number" : "text";
+    whole();
     edit.editCell(td, row.props[key], kind, (text) => history.change([{ rel: row.rel, key, value: valueOf(text, type) }]), done, typed);
   }
   /** A typed or pasted value as its column keeps it; undefined: not one. */

@@ -145,10 +145,14 @@ window.databaseRules = function (page) {
   }
 
   let folded = null;
+  /** Stops the bubble following its button, and gives back any room. */
+  let letGo = null;
   function closeFolded() {
     if (!folded) return;
     folded.remove();
     folded = null;
+    if (letGo) letGo();
+    letGo = null;
     document.removeEventListener("pointerdown", outside, true);
     document.removeEventListener("keydown", escape, true);
   }
@@ -165,8 +169,9 @@ window.databaseRules = function (page) {
     // On the page's own screen, under its chip or over it where there is
     // no room below: placed, it makes the block no taller.
     document.body.append(folded);
-    const side = window.databaseFloat.place(folded, button, { gap: 8, stay: true });
-    folded.setAttribute("data-bubble-tail", side === "above" ? "bottom" : "top");
+    const held = window.databaseFloat.hold(folded, button, { gap: 8 });
+    letGo = held.stop;
+    folded.setAttribute("data-bubble-tail", held.side === "above" ? "bottom" : "top");
     document.addEventListener("pointerdown", outside, true);
     document.addEventListener("keydown", escape, true);
   }

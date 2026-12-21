@@ -278,6 +278,46 @@ test("a title renamed (its note's path too) fills its row anew in place: no othe
   await expect(cellOf(page, 2, "status")).toHaveClass(/active/);
 });
 
+test("rows that change places while a cell is edited: the value and the selection go with the note, not the row's place", async ({ page }) => {
+  await table(page);
+  await cellOf(page, 2, "owner").dblclick();
+  await page.keyboard.type("Ben");
+  // Sorted anew meanwhile (someone changed a value): rows 3 and 4 swap.
+  const swapped = data(12);
+  [swapped.data.rows[2], swapped.data.rows[3]] = [swapped.data.rows[3], swapped.data.rows[2]];
+  await receive(page, swapped);
+  await page.keyboard.press("Enter");
+  expect(await sets(page)).toEqual([{ type: "set", rel: "Tasks/Task 03.md", key: "owner", value: "Ben" }]);
+  // Task 03 is the fourth row now: drawn there, selected there.
+  await expect(page.locator(".tx-table tbody tr[data-rel]").nth(3)).toHaveAttribute("data-rel", "Tasks/Task 03.md");
+  await expect(cellOf(page, 3, "owner")).toHaveText("Ben");
+  await expect(cellOf(page, 3, "owner")).toHaveClass(/active/);
+  await expect(cellOf(page, 2, "owner")).toHaveText("Ana");
+  // Swapped back with nothing being edited: the same, at once.
+  const back = data(12);
+  back.data.rows[2].props.owner = "Ben";
+  await receive(page, back);
+  await expect(cellOf(page, 2, "owner")).toHaveClass(/active/);
+  await expect(cellOf(page, 2, "owner")).toHaveText("Ben");
+});
+
+test("a key pressed just after a scroll finds the unseen field already on the selected cell", async ({ page }) => {
+  await page.setViewportSize({ width: 900, height: 300 });
+  await table(page, 30, { inTab: true });
+  await cellOf(page, 3, "owner").click();
+  const off = await page.evaluate(() => {
+    const body = document.getElementById("body")!;
+    body.scrollTop += 60;
+    body.dispatchEvent(new Event("scroll"));
+    const editor = document.querySelector("textarea.cell-editor")!;
+    editor.dispatchEvent(new KeyboardEvent("keydown", { key: "Process", keyCode: 229, bubbles: true }));
+    const cell = document.querySelector(".tx-table td.active")!.getBoundingClientRect();
+    const field = editor.getBoundingClientRect();
+    return [field.left - cell.left, field.top - cell.top];
+  });
+  expect(off.map((n) => Math.round(Math.abs(n)))).toEqual([0, 0]);
+});
+
 test("a checkbox toggles by a click on it or Space; a select's menu opens on Enter", async ({ page }) => {
   const asked: unknown[] = [];
   await page.exposeFunction("__asked", (items: unknown) => asked.push(items));
@@ -307,8 +347,10 @@ test("a click on a cell partly out of sight selects it where it is: the rows don
   const box = (await due.boundingBox())!;
   expect(box.x + box.width).toBeGreaterThan(700);
   await page.mouse.dblclick(box.x + 10, box.y + box.height / 2);
-  expect(await page.evaluate(() => document.getElementById("body")!.scrollLeft)).toBe(0);
+  // Both clicks on it: edited, and only then brought whole into sight.
   await expect(due).toHaveClass(/editing/);
+  const now = (await due.boundingBox())!;
+  expect(now.x + now.width).toBeLessThanOrEqual(700);
 });
 
 test("a click outside the table lets the selection go", async ({ page }) => {

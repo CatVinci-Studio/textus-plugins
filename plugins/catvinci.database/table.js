@@ -79,16 +79,22 @@ window.databaseTable = function (page) {
     keepMarks(td, () => (key === "name" ? fillTitle(td, row) : fill(td, row, key)));
   }
 
-  /** Whether `next` draws as the table `was` does but for its rows'
-   *  values: as many rows shown, the same columns, view and rules. Which
-   *  note each row is may change (a title renamed, a value sorted anew):
-   *  the rows are filled anew by their place. */
-  function sameTable(was, next) {
+  /** Whether `next` draws as the table `was` does but for its values:
+   *  the same notes in the same order, columns, view, rules and grouping.
+   *  One note may have a new path where its title was just renamed here
+   *  (`renamed`, its path before); any other change of rows - a value
+   *  sorted anew, a note gone or come - draws the table again, so nothing
+   *  set by place lands on another note. */
+  function sameTable(was, next, renamed) {
     if (!was || !next || was.error || next.error || was.missing || next.missing || next.plugin || was.plugin) return false;
     if (next.spec.view !== "table" || was.spec.view !== "table") return false;
     const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
     if (!same(was.spec, next.spec) || !same(was.columns, next.columns) || !same(was.types, next.types) || was.index !== next.index) return false;
-    return was.rows.length === next.rows.length;
+    if (!same(was.group, next.group) || was.rows.length !== next.rows.length) return false;
+    let moved = 0;
+    for (let i = 0; i < was.rows.length; i++)
+      if (was.rows[i].rel !== next.rows[i].rel && (was.rows[i].rel !== renamed || ++moved > 1)) return false;
+    return true;
   }
   /** Each row drawn filled with `next`'s row in its place, only the cells
    *  whose note or value changed drawn again. */

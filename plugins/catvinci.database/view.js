@@ -29,8 +29,10 @@
   /** A field being typed in: the view waits for it before drawing again. */
   let editing = false;
   let stale = false;
-  /** The rows the page shows. */
+  /** The rows the page shows, and the path of a row whose title was just
+   *  renamed here: its note's path changes with it. */
   let drawn = null;
+  let renamed = null;
 
   const $ = (id) => document.getElementById(id);
   // Told its height limit (view.css): from its first paint, as it is
@@ -186,6 +188,7 @@
     optionsMenu: tables.optionsMenu,
     renamePage(row, title) {
       post({ type: "renamePage", rel: row.rel, title });
+      renamed = row.rel;
       // What was typed, until the rows come back with it.
       row.name = title;
       tables.redraw(row.rel, "name");
@@ -327,7 +330,9 @@
   /** The rows drawn again: only the cells that changed where the table is
    *  otherwise the same (`force`: all of it). */
   function refresh(force) {
-    if (force || !tables.sameTable(drawn, data)) return render();
+    const was = renamed;
+    renamed = null;
+    if (force || !tables.sameTable(drawn, data, was)) return render();
     stale = false;
     tables.patch(drawn, data);
     drawn = data;

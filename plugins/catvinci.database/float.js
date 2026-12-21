@@ -36,16 +36,19 @@ window.databaseFloat = (function () {
     return !body || body.scrollHeight <= body.clientHeight + 1;
   }
 
-  /** The room the page is made to grow by, gone with what needed it. */
+  /** The room the page is made to grow by, and what it was made for: gone
+   *  with that, not with something else closing meanwhile. */
   let room = null;
-  function makeRoom(px) {
+  let roomFor = null;
+  function makeRoom(px, owner) {
+    roomFor = owner;
     if (!room) room = document.createElement("div");
     room.className = "float-room";
     room.style.height = Math.ceil(px) + "px";
     if (!room.isConnected) document.body.append(room);
   }
-  function freeRoom() {
-    if (room) room.remove();
+  function freeRoom(owner) {
+    if (room && (!owner || owner === roomFor)) room.remove();
   }
 
   /** `node` (fixed, in the page's body) placed by `anchor`: under it with
@@ -53,8 +56,7 @@ window.databaseFloat = (function () {
    *  cell's editor). Left-aligned with it, moved in to stay in sight. By
    *  a transform, which lays nothing out; `size` ({ wide, tall }, page px)
    *  spares reading the node's own when it is known. Gives the side it
-   *  went on, "below" or "above". `stay`: the page is never made taller
-   *  for it (a bubble closed by a click anywhere, which nothing follows). */
+   *  went on, "below" or "above". */
   function place(node, anchor, options) {
     const opts = options || {};
     const zoom = zoomOf(anchor);
@@ -68,9 +70,9 @@ window.databaseFloat = (function () {
     let side = "below";
     if (opts.cover) top = Math.max(0, Math.min(at.top, height - tall));
     else {
-      side = window.databaseDateSide({ below: height - at.bottom - gap, above: at.top - gap, tall, grows: !opts.stay && grows() });
+      side = window.databaseDateSide({ below: height - at.bottom - gap, above: at.top - gap, tall, grows: grows() });
       top = side === "above" ? at.top - gap - tall : at.bottom + gap;
-      if (side === "grow") makeRoom((top + tall - height) / zoom);
+      if (side === "grow") makeRoom((top + tall - height) / zoom, node);
       else top = Math.max(0, Math.min(top, height - tall));
     }
     const left = Math.max(0, Math.min(at.left, width - wide));
@@ -80,8 +82,8 @@ window.databaseFloat = (function () {
 
   /** Calls `again` while `node` is up as anything under it scrolls or the
    *  page resizes, once a frame however many scroll events it brings; the
-   *  function returned stops it. */
-  function follow(again) {
+   *  function returned stops it, giving back the room made for `owner`. */
+  function follow(again, owner) {
     let asked = 0;
     const on = () => {
       if (!asked) asked = requestAnimationFrame(() => ((asked = 0), again()));
@@ -92,9 +94,19 @@ window.databaseFloat = (function () {
       document.removeEventListener("scroll", on, true);
       window.removeEventListener("resize", on);
       if (asked) cancelAnimationFrame(asked);
-      freeRoom();
+      freeRoom(owner);
     };
   }
 
-  return { place, follow, zoomOf };
+  /** `node` placed by `anchor` (as place) and kept there as the page
+   *  scrolls or resizes, until the function returned is called: then the
+   *  room the page was made to grow by for it goes too. Gives the side it
+   *  first went on. An anchor taken out of the page leaves it where it is. */
+  function hold(node, anchor, options) {
+    const side = place(node, anchor, options);
+    const stop = follow(() => anchor.isConnected && node.isConnected && place(node, anchor, options), node);
+    return { side, stop };
+  }
+
+  return { place, follow, hold, zoomOf };
 })();

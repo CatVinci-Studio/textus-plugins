@@ -4,9 +4,10 @@ import { cellOf, data, errors, table } from "./database-page";
 
 // catvinci.database's table at 500 rows: what moving the selection,
 // scrolling and saving a cell cost, read from Chromium's own counters
-// (Performance.getMetrics). Each bound is what keeps it smooth: a
-// selection move lays out nothing but the field over the cell, a scroll
-// frame lays out nothing at all, a saved value redraws one cell.
+// (Performance.getMetrics). Bounds are on layouts, not milliseconds, which
+// a slow machine changes: a selection move and a scroll frame lay nothing
+// out, a saved value draws one cell. Chromium's numbers; Textus on a Mac
+// or an iPhone runs WebKit, which has no such counters to read here.
 
 test.skip(({ browserName }) => browserName !== "chromium", "Chromium's performance counters");
 test.afterEach(() => expect(errors).toEqual([]));
@@ -42,7 +43,7 @@ async function big(page: Page) {
 }
 const log = (what: string, m: object) => console.log(`[perf] ${what} ${JSON.stringify(m)}`);
 
-test("500 rows: a selection move costs at most one small layout, in well under a frame", async ({ page }) => {
+test("500 rows: a selection move lays nothing out", async ({ page }) => {
   await big(page);
   const measure = await metrics(page);
   await cellOf(page, 0, "owner").click();
@@ -54,8 +55,7 @@ test("500 rows: a selection move costs at most one small layout, in well under a
   // Where the moves led: 30 down, 3 right (to the last column).
   await expect(cellOf(page, 30, "due")).toHaveClass(/active/);
   log("selection", { ...m, perMoveLayoutMs: m.layoutMs / moves, perMoveScriptMs: m.scriptMs / moves, layoutsPerMove: m.layouts / moves });
-  expect(m.layouts / moves).toBeLessThanOrEqual(1.1);
-  expect((m.layoutMs + m.scriptMs + m.styleMs) / moves).toBeLessThan(8);
+  expect(m.layouts / moves).toBeLessThanOrEqual(0.5);
 });
 
 test("500 rows: scrolling with a cell selected lays nothing out, frame after frame", async ({ page }) => {
@@ -86,9 +86,8 @@ test("500 rows: scrolling with a cell selected lays nothing out, frame after fra
   });
   const sorted = [...frames].sort((a, b) => a - b);
   log("scroll", { ...m, frames: frames.length, p50: sorted[Math.floor(sorted.length / 2)], p95: sorted[Math.floor(sorted.length * 0.95)], long: frames.filter((f) => f > 20).length });
-  // One layout a frame is the scroll itself; the field over the cell adds none.
-  expect(m.layouts).toBeLessThanOrEqual(130);
-  expect(m.scriptMs / 120).toBeLessThan(2);
+  // The field over the cell follows by a transform: no frame lays out.
+  expect(m.layouts).toBeLessThanOrEqual(10);
 });
 
 test("500 rows: a saved value redraws its cell, not the table, and the scroll stays put", async ({ page }) => {
@@ -109,10 +108,11 @@ test("500 rows: a saved value redraws its cell, not the table, and the scroll st
   });
   log("save", m);
   expect(await page.evaluate(() => document.getElementById("body")!.scrollTop)).toBe(top);
-  expect(m.layoutMs + m.scriptMs + m.styleMs).toBeLessThan(60);
+  // Opening the editor and the one cell drawn again, not 500 rows.
+  expect(m.layouts).toBeLessThanOrEqual(30);
 });
 
-test("500 rows: the table draws in well under a tenth of a second", async ({ page }) => {
+test("500 rows: the table draws in one layout", async ({ page }) => {
   await big(page);
   const measure = await metrics(page);
   const m = await measure(async () => {
@@ -121,5 +121,5 @@ test("500 rows: the table draws in well under a tenth of a second", async ({ pag
     await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => r(null))));
   });
   log("draw", m);
-  expect(m.layoutMs + m.scriptMs + m.styleMs).toBeLessThan(150);
+  expect(m.layouts).toBeLessThanOrEqual(3);
 });

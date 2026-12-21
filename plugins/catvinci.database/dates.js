@@ -77,7 +77,7 @@ window.databaseDates = function (page) {
       draw();
       document.body.append(pop);
       place();
-      unfollow = window.databaseFloat.follow(place);
+      unfollow = window.databaseFloat.follow(place, pop);
     };
     if (!opts.byHand) on("focus", open);
     on("click", open);

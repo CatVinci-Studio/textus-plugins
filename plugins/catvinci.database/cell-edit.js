@@ -90,6 +90,13 @@ window.databaseCellEdit = function (page) {
     else sinkOver(cell);
   };
 
+  // A key pressed while the cell is only selected: the field is on it
+  // first, at once - an input method places its words by the field as its
+  // first key goes down, before the next frame would move it.
+  editor.addEventListener("keydown", () => {
+    if (!edit && cell && cell.isConnected) sinkOver(cell);
+  }, true);
+
   /** The field over `td`, unseen, holding the keys while it is selected. */
   function waitOver(td) {
     if (edit) return;
@@ -97,7 +104,7 @@ window.databaseCellEdit = function (page) {
     if (!editor.classList.contains("sink")) editor.classList.add("sink");
     if (editor.value) editor.value = "";
     sinkOver(td);
-    if (!unfollow) unfollow = window.databaseFloat.follow(again);
+    if (!unfollow) unfollow = window.databaseFloat.follow(again, editor);
     if (document.activeElement !== editor) editor.focus({ preventScroll: true });
   }
   /** No cell selected: the field put away. */
@@ -148,7 +155,7 @@ window.databaseCellEdit = function (page) {
     const state = { finish, td };
     edit = state;
     layOver(td);
-    if (!unfollow) unfollow = window.databaseFloat.follow(again);
+    if (!unfollow) unfollow = window.databaseFloat.follow(again, editor);
     editor.focus({ preventScroll: true });
     // Its start in sight, the whole value chosen to type over. Typed, the
     // caret stays after what was typed (an input method may be mid-word).
