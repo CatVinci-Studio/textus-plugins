@@ -133,5 +133,42 @@ window.databaseRules = function (page) {
     return chips;
   }
 
-  return { rules, filterMenu, sortMenu, filterOn };
+  // ------------------------------------- folded into one button
+  /** The bar's button for the rules when they don't fit beside the views
+   *  ("Filter · 2 / Sort · 1"): hidden with none. */
+  function foldLabel(button) {
+    const filters = page.data.spec.filters.length;
+    const sorts = page.data.spec.sort.length;
+    const parts = [filters && s("foldFilters").replace("{0}", String(filters)), sorts && s("foldSorts").replace("{0}", String(sorts))].filter(Boolean);
+    button.hidden = !parts.length;
+    button.textContent = parts.length === 2 ? s("foldBoth").replace("{0}", parts[0]).replace("{1}", parts[1]) : parts[0] || "";
+  }
+
+  let folded = null;
+  function closeFolded() {
+    if (!folded) return;
+    folded.remove();
+    folded = null;
+    document.removeEventListener("pointerdown", outside, true);
+    document.removeEventListener("keydown", escape, true);
+  }
+  const outside = (e) => folded && !folded.contains(e.target) && !e.target.closest("#rules-fold") && closeFolded();
+  const escape = (e) => e.key === "Escape" && closeFolded();
+  window.addEventListener("resize", closeFolded);
+  if (api.onDidChangeView) api.onDidChangeView(closeFolded);
+  /** The rules' chips in a bubble under the button, each doing what it
+   *  does in the bar; picked, the bubble goes and its menu stays. */
+  function showFolded(button) {
+    if (folded) return closeFolded();
+    folded = el("div", { class: "tx-bubble rules-popover", "data-bubble-tail": "top", role: "dialog", "aria-label": button.textContent }, ...rules());
+    folded.addEventListener("click", (e) => e.target.closest(".tx-chip") && closeFolded());
+    const at = button.getBoundingClientRect();
+    folded.style.left = at.left + window.scrollX + "px";
+    folded.style.top = at.bottom + window.scrollY + 8 + "px";
+    document.body.append(folded);
+    document.addEventListener("pointerdown", outside, true);
+    document.addEventListener("keydown", escape, true);
+  }
+
+  return { rules, filterMenu, sortMenu, filterOn, foldLabel, showFolded, closeFolded };
 };

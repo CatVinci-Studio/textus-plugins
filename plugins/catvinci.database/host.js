@@ -4,7 +4,7 @@
 // view go to those notes' front matter, or to the base's own views; New
 // makes a note. Also Textus AI's tools for databases.
 
-/* global database, dataview, folderPaths, activatePages, linkStyle, pages, lastDrawn */
+/* global database, dataview, folderPaths, activatePages, linkStyle, pages, lastDrawn, writeCells */
 const t = (key, ...args) => textus.l10n.t(key, ...args);
 
 let root = null;
@@ -118,12 +118,7 @@ async function addRow(folder, props, typed) {
   if (Object.keys(set).length) await textus.files.frontmatter.update(file, (fm) => Object.assign(fm, set));
 }
 
-async function setProp(rel, key, value) {
-  await textus.files.frontmatter.update(join(root, rel), (fm) => {
-    if (empty(value)) delete fm[key];
-    else fm[key] = value;
-  });
-}
+const setProp = (rel, key, value) => writeCells(textus.files, join, root, [{ rel, key, value }]);
 
 /** Every note the base chooses, view filters aside. */
 async function rowsOfBase(target) {
@@ -235,8 +230,9 @@ function draw(target, webview, context) {
         // Sent again even when it reads the same ("05" saved as 5): the
         // page waits for it to redraw the cell it edited.
         case "set":
+        case "setMany":
           try {
-            await setProp(m.rel, m.key, m.value);
+            await writeCells(textus.files, join, root, m.type === "set" ? [m] : m.cells);
           } finally {
             await send(true);
           }

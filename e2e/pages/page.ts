@@ -1,11 +1,15 @@
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import type { Page } from "@playwright/test";
 
 /** A plugin's page as Textus would show it, its `textus-resource:` files
  *  inlined (lib/ from libs.json), with a stand-in page API: what the page
  *  sends is in `window.__sent`, `window.__receive(message)` plays a message
- *  in, `window.__close()` closes it. `api` "1.13" has view, setContentWidth
- *  and onWillClose; "old" has none of them. */
+ *  in, `window.__close()` closes it, `window.__clipboard` is what editText
+ *  copied and pastes. `api` "1.13" has view, setContentWidth and
+ *  onWillClose; "old" has none of them. `app`: the Textus app's own
+ *  stylesheets and page kit round the page, read from its checkout
+ *  (appDir), for what only shows with them (focus rings, fades, a bar's
+ *  fit). */
 
 const root = new URL("../../", import.meta.url);
 const read = (path: string) => readFileSync(new URL(path, root), "utf8");
@@ -16,13 +20,37 @@ function file(plugin: string, name: string) {
   return read(lib ? lib.replace(/^\.\//, "") : `plugins/${plugin}/${name}`);
 }
 
-export function html(plugin: string, page: string, options: { inTab?: boolean; api?: "1.13" | "old" } = {}) {
+/** The Textus app's checkout: TEXTUS_APP_DIR, or `app/` beside this
+ *  repository's folder (the workspace's layout); null without one. */
+export function appDir(): string | null {
+  const dir = process.env.TEXTUS_APP_DIR || new URL("../app/", root).pathname;
+  return existsSync(dir + "/src/ui/tokens/ds-base.css") ? dir.replace(/\/$/, "") : null;
+}
+function appParts() {
+  const dir = appDir();
+  if (!dir) throw new Error("No Textus app checkout: set TEXTUS_APP_DIR");
+  const r = (p: string) => readFileSync(`${dir}/src/${p}`, "utf8");
+  // Its stylesheets' own @imports inlined, as the app's build does.
+  const read = (p: string): string => r(p).replace(/^@import "\.\/([^"]+)";$/gm, (_m, f) => read(p.replace(/[^/]+$/, f)));
+  const css = ["ui/tokens/ui-sizes.css", "ui/tokens/ds-base.css", "ui/controls/components.css", "ui/controls/controls.css", "panels/plugins/host/runtime/plugin-ui.css"].map(read).join("\n");
+  const kit = r("panels/plugins/host/runtime/page-kit.js").replace(/<\/script/g, "<\\/script");
+  return {
+    css: `<style>${css}</style>`,
+    kit: `<script>window.__textusText={dates:{},templater:{}};window.PAGE_RULES={TOOLTIP_MS:600};window.textus.t=(k)=>k;</script><script>${kit}</script>`,
+  };
+}
+
+export function html(plugin: string, page: string, options: { inTab?: boolean; api?: "1.13" | "old"; app?: boolean } = {}) {
   const manifest = JSON.parse(read(`plugins/${plugin}/textus-plugin.json`));
   const strings = manifest.l10n?.en ?? {};
   let out = read(`plugins/${plugin}/${page}`)
     .replace(/<link rel="stylesheet" href="textus-resource:([^"]+)" \/>/g, (_m, name) => `<style>${file(plugin, name)}</style>`)
     .replace(/<script src="textus-resource:([^"]+)"><\/script>/g, (_m, name) => `<script>${file(plugin, name).replace(/<\/script/g, "<\\/script")}</script>`);
   if (options.inTab) out = out.replace("<body>", '<body class="in-tab">');
+  if (options.app) {
+    const app = appParts();
+    out = out.replace("<head>", `<head>${app.css}`).replace("</head>", `${app.kit}</head>`);
+  }
   const stub = `<script>(${apiStub.toString()})(${JSON.stringify(strings)}, ${JSON.stringify(options.api ?? "1.13")});</script>`;
   return out.replace("<head>", `<head>${stub}<style>:root{--ui-accent:rgb(0, 102, 255);--ui-text:rgb(20, 20, 20);--space-1:4px;--space-2:8px;--control-height:28px;--control-height-sm:24px}.tx-table{border-collapse:collapse}.tx-table td,.tx-table th{border:1px solid #ddd;padding:0 8px}.tx-table-grip{display:inline-block;width:12px;height:8px}</style>`);
 }
@@ -43,6 +71,13 @@ function apiStub(strings: Record<string, string>, version: string) {
     getState: () => state,
     setState: (s: unknown) => (state = s),
     menu: async () => null,
+    editText: async (field: HTMLTextAreaElement, action: string) => {
+      if (action === "copy") w.__clipboard = field.value.slice(field.selectionStart, field.selectionEnd);
+      if (action === "paste") {
+        field.focus();
+        document.execCommand("insertText", false, String(w.__clipboard ?? ""));
+      }
+    },
     textItems: async () => [],
     onExport: () => {},
   };

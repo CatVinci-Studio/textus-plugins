@@ -10,10 +10,11 @@
     <!-- The bar and what is under it hold still; only #body scrolls, either
          way, so nothing it holds can move, cover or cut the bar. -->
     <div id="chrome">
-      <div class="tx-bar" id="bar" data-fit-steps="tight tighter wrap wrap-tight wrap-tighter compact">
+      <div class="tx-bar" id="bar" data-fit-steps="tight tighter fold fold-tight fold-tighter compact">
         <div class="tx-segmented" id="views" role="tablist"></div>
         <button type="button" class="tx-button small" id="view-pick"></button>
         <div id="rules"></div>
+        <button type="button" class="tx-button small" id="rules-fold" aria-haspopup="dialog" hidden></button>
         <div id="end">
           <span id="count"></span>
           <button type="button" class="tx-icon-button" id="filter"><span class="tx-icon" data-icon="filter"></span></button>
@@ -26,8 +27,12 @@
     <div id="body" class="tx-scroll-fade" data-block-scroll></div>
     <script src="textus-resource:lib/drag.js"></script>
     <script src="textus-resource:lib/inline-field.js"></script>
+    <script src="textus-resource:float.js"></script>
     <script src="textus-resource:dates.js"></script>
     <script src="textus-resource:cell-edit.js"></script>
+    <script src="textus-resource:history.js"></script>
+    <script src="textus-resource:grid.js"></script>
+    <script src="textus-resource:table.js"></script>
     <script src="textus-resource:columns.js"></script>
     <script src="textus-resource:tabs.js"></script>
     <script src="textus-resource:rows.js"></script>

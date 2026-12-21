@@ -1,0 +1,139 @@
+// A database page's table: a row a page, a column a property, the title
+// first. Its cells hold no listeners of their own (grid.js has the
+// table's); a change saved redraws only the cells it changed. view.js
+// makes it; loaded before it.
+window.databaseTable = function (page) {
+  "use strict";
+  const { el, icon, s, post, shown, label, typeOf, TYPE_ICONS } = page;
+
+  function table() {
+    const data = page.data;
+    const sorted = (key) => {
+      const x = data.spec.sort.find((r) => r.key === key);
+      return x ? icon(x.desc ? "chevron" : "sort") : null;
+    };
+    const widths = data.spec.widths || {};
+    const th = (key) => {
+      const node = el("th", { tabindex: "0", "data-key": key, onclick: (e) => page.columnMenu(e.currentTarget, key) },
+        icon(TYPE_ICONS[typeOf(key)]), label(key), sorted(key), page.resizer(key));
+      // A column but the title is dragged by its grip, the pill on its head,
+      // to a new place; the head itself is clicked for its menu.
+      if (key !== "name") {
+        const grip = el("span", { class: "tx-table-grip tx-table-grip-col", "aria-hidden": "true" });
+        grip.addEventListener("click", (e) => e.stopPropagation());
+        grip.addEventListener("pointerdown", (e) => page.moveColumn(e, node, key));
+        node.append(grip);
+      }
+      return node;
+    };
+    const head = el("tr", null, th("name"), data.columns.map(th),
+      el("th", { class: "plus", tabindex: "0", "aria-label": s("newProperty"), onclick: (e) => page.addColumnMenu(e.currentTarget) }, icon("plus")));
+    const rows = page.capped(data.rows).map((row, i) =>
+      el("tr", { "data-rel": row.rel }, titleCell(row, i === 0), data.columns.map((key) => fill(el("td"), row, key)), el("td", { class: "plus" })));
+    const span = String(data.columns.length + 2);
+    const more = page.moreMark(data.rows.length);
+    const tail = [
+      more && el("tr", { class: "more-row" }, el("td", { colspan: span }, more)),
+      el("tr", { class: "new-row" }, el("td", { colspan: span }, newRowButton())),
+    ];
+    const frame = el("div", { class: "tx-table-frame" }, el("table", { class: "tx-table" }, el("thead", null, head), el("tbody", null, rows, tail)));
+    for (const [key, px] of Object.entries(widths)) page.sizeColumn(frame, key, px);
+    return el("div", null, frame);
+  }
+
+  /** A page's title, the arrow beside it to open it. The first is where
+   *  Tab comes into the table. */
+  function titleCell(row, first) {
+    const td = el("td", { class: "title", "data-key": "name", title: row.name, tabindex: first ? "0" : "-1" });
+    fillTitle(td, row);
+    return td;
+  }
+  function fillTitle(td, row) {
+    td.title = row.name;
+    td.replaceChildren(
+      el("span", { class: "name" }, (typeof row.props.icon === "string" ? row.props.icon + " " : "") + row.name),
+      el("button", { type: "button", class: "tx-icon-button open", tabindex: "-1", "aria-label": s("open"), onclick: (e) => { e.stopPropagation(); post({ type: "open", rel: row.rel }); } }, icon("open")));
+  }
+
+  /** `td` as `row`'s cell of `key`: its value, cut short to one line with
+   *  the whole of it on hover. */
+  function fill(td, row, key) {
+    const type = typeOf(key);
+    const value = row.props[key];
+    td.className = "cell cell-" + type + (td.classList.contains("sized") ? " sized" : "");
+    td.dataset.key = key;
+    td.tabIndex = -1;
+    td.replaceChildren(shown(value, type, key) || "");
+    const whole = Array.isArray(value) ? value.join(", ") : typeof value === "string" ? value : "";
+    if (whole) td.title = whole;
+    else td.removeAttribute("title");
+    return td;
+  }
+
+  /** The cell of `rel` and `key` drawn anew, if it is on screen. */
+  function redraw(rel, key) {
+    const tr = document.querySelector('.tx-table tbody tr[data-rel="' + CSS.escape(rel) + '"]');
+    const td = tr && tr.querySelector('td[data-key="' + CSS.escape(key) + '"]');
+    const row = page.data.rows.find((r) => r.rel === rel);
+    if (!td || !row) return;
+    const keep = [td.classList.contains("active"), td.classList.contains("in-range"), td.classList.contains("editing")];
+    if (key === "name") fillTitle(td, row);
+    else fill(td, row, key);
+    td.classList.toggle("active", keep[0]);
+    td.classList.toggle("in-range", keep[1]);
+    td.classList.toggle("editing", keep[2]);
+  }
+
+  /** Whether `next` draws as the table `was` does but for its values: the
+   *  same rows in the same order, columns, view and rules. */
+  function sameTable(was, next) {
+    if (!was || !next || was.error || next.error || was.missing || next.missing || next.plugin || was.plugin) return false;
+    if (next.spec.view !== "table" || was.spec.view !== "table") return false;
+    const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+    if (!same(was.spec, next.spec) || !same(was.columns, next.columns) || !same(was.types, next.types) || was.index !== next.index) return false;
+    if (was.rows.length !== next.rows.length) return false;
+    return was.rows.every((r, i) => r.rel === next.rows[i].rel && r.name === next.rows[i].name && r.props.icon === next.rows[i].props.icon);
+  }
+  /** The cells whose values differ from what is drawn, drawn anew. */
+  function patch(was, next) {
+    const same = (a, b) => JSON.stringify(a === undefined ? null : a) === JSON.stringify(b === undefined ? null : b);
+    next.rows.forEach((row, i) => {
+      for (const key of next.columns) if (!same(was.rows[i].props[key], row.props[key])) redraw(row.rel, key);
+    });
+  }
+
+  /** A select's or multi-select's options, in Textus's menu: one picked,
+   *  or toggled for a multi-select; a new one asked for by the host. */
+  async function optionsMenu(td, row, key) {
+    const multi = typeOf(key) === "tags";
+    const value = row.props[key];
+    const chosen = (Array.isArray(value) ? value : value ? [value] : []).map(String);
+    const items = (page.data.options[key] || []).map((o) => ({ label: o, checked: chosen.includes(o) }));
+    if (items.length) items.push("separator");
+    items.push({ label: s("create") + "…", value: "\nnew" });
+    if (chosen.length) items.push({ label: s("clear"), value: "\nclear" });
+    const choice = await page.api.menu(items, td);
+    if (choice === null) return;
+    const set = (next) => page.history.change([{ rel: row.rel, key, value: next }]);
+    if (choice === "\nnew") return post({ type: "newOption", rel: row.rel, key, multi, current: chosen });
+    if (choice === "\nclear") return set(null);
+    if (!multi) return set(choice === chosen[0] ? null : choice);
+    set(chosen.includes(choice) ? chosen.filter((o) => o !== choice) : chosen.concat([choice]));
+  }
+
+  /** New, under a table: a row of the table's own cells, its title typed
+   *  in the first, until it is made (or left empty). */
+  function newRowButton() {
+    const button = el("button", { type: "button", class: "tx-button small new" }, icon("plus"), s("add"));
+    button.addEventListener("click", () => {
+      const title = el("td", { class: "title" });
+      const draft = el("tr", { class: "draft-row" }, title, page.data.columns.map((key) => el("td", { class: "cell", "data-key": key })), el("td", { class: "plus" }));
+      button.closest("tr").replaceWith(draft);
+      page.editInline(title, "", "text", (text) => post({ type: "add", folder: page.data.folder, props: {}, title: text }));
+      title.querySelector("input").placeholder = s("untitled");
+    });
+    return button;
+  }
+
+  return { table, redraw, sameTable, patch, optionsMenu };
+};

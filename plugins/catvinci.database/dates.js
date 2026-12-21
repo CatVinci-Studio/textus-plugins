@@ -1,15 +1,6 @@
 // A database page's date fields: typed as the note writes them (2026-11-08),
-// or picked from a small month under the field. view.js makes them;
-// loaded before it.
-/** Where a date field's month goes: below its cell, unless the page can't
- *  grow to hold it there (`grows` false) and there is no room in sight
- *  below (`below`) but there is above (`above`), for a month `tall` px. */
-window.databaseDateSide = function (room) {
-  "use strict";
-  if (room.grows || room.below >= room.tall || room.above < room.tall) return "below";
-  return "above";
-};
-
+// or picked from a small month under the field (float.js places it).
+// view.js makes them; loaded before it.
 window.databaseDates = function (page) {
   "use strict";
   const { el, icon, s } = page;
@@ -25,8 +16,11 @@ window.databaseDates = function (page) {
 
   /** The small month under `input` while it has the focus. A day picked
    *  goes in (a time typed after the date stays) and is confirmed as Enter
-   *  confirms a typed one. */
-  function picker(input) {
+   *  confirms a typed one. `options.signal` ends it on a field that stays
+   *  (a table's editor); `options.byHand` opens it only by openMonth. */
+  function picker(input, options) {
+    const opts = options || {};
+    const on = (type, fn) => input.addEventListener(type, fn, opts.signal ? { signal: opts.signal } : undefined);
     let month = monthOf(input.value.trim());
     const pop = el("div", { class: "date-pop", role: "dialog", "aria-label": s("pickDate") });
     // The field keeps the focus: a click here is no leaving it.
@@ -57,67 +51,51 @@ window.databaseDates = function (page) {
     function pick(day) {
       const time = /^\d{4}-\d{2}-\d{2}([ T].*)$/.exec(input.value.trim());
       input.value = day + (time ? time[1] : "");
-      pop.remove();
+      close();
       input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
     }
-    // Under the field - under its cell, in a table, never over it - in the
-    // scroller that holds the field, so it scrolls with it and a block's
-    // page grows to hold it. By layout offsets, not the screen's: in a
-    // zoomed document WebKit's screen rectangles are zoomed and the month
-    // would land out of sight.
-    function place(holder, grows) {
-      const anchor = input.closest("td") || input;
-      let left = 0;
-      let top = anchor.offsetHeight;
-      for (let el = anchor; el && el !== holder; el = el.offsetParent) {
-        left += el.offsetLeft;
-        top += el.offsetTop;
-      }
-      pop.style.left = Math.max(0, left) + "px";
-      const box = anchor.getBoundingClientRect();
-      const zoom = box.height / anchor.offsetHeight || 1;
-      const end = holder === document.body ? window.innerHeight : holder.getBoundingClientRect().bottom;
-      const where = window.databaseDateSide({
-        grows: grows,
-        below: (end - box.bottom) / zoom,
-        above: top - anchor.offsetHeight,
-        tall: pop.offsetHeight + 8,
-      });
-      pop.style.top = (where === "below" ? top + 4 : top - anchor.offsetHeight - pop.offsetHeight - 4) + "px";
-    }
+    // Under the field - under its cell, in a table, never over it - on the
+    // page's own screen, so no scroller cuts it: above where there is no
+    // room below, and kept in sight as the rows scroll.
+    const anchor = () => input.anchor || input.closest("td") || input;
+    const place = () => window.databaseFloat.place(pop, anchor(), { gap: 4 });
+    let unfollow = null;
+    const close = () => {
+      pop.remove();
+      if (unfollow) unfollow();
+      unfollow = null;
+    };
     // Typed, the month follows what is typed.
-    input.addEventListener("input", () => {
+    on("input", () => {
       if (DATE.test(input.value.trim())) month = monthOf(input.value.trim());
-      draw();
+      if (pop.isConnected) draw();
     });
     // Opened when the field is made to be edited (not on its focus event,
     // which a page without the window's focus never gets) and on a click.
     const open = () => {
       if (pop.isConnected || !input.isConnected) return;
-      // A block whose rows are all in sight grows to hold the month; a tab,
-      // or a block held to Textus's height, scrolls instead.
-      const holder = input.closest("#body") || document.body;
-      const grows = !document.body.classList.contains("in-tab") && holder.scrollHeight <= holder.clientHeight + 1;
       draw();
-      holder.append(pop);
-      place(holder, grows);
+      document.body.append(pop);
+      place();
+      unfollow = window.databaseFloat.follow(place);
     };
-    input.openMonth = open;
-    input.addEventListener("focus", open);
-    input.addEventListener("click", open);
+    if (!opts.byHand) on("focus", open);
+    on("click", open);
     // Gone with the field: WebKit sends no blur for a field taken out of the page.
-    input.addEventListener("blur", () => pop.remove());
-    input.addEventListener("keydown", (e) => {
+    on("blur", close);
+    if (opts.signal) opts.signal.addEventListener("abort", close);
+    on("keydown", (e) => {
       if (e.isComposing || e.keyCode === 229) return;
-      if (e.key === "Enter" || e.key === "Escape") pop.remove();
+      if (e.key === "Enter" || e.key === "Escape") close();
     });
+    return open;
   }
 
   function dateInput(attrs) {
     const input = el("input", { ...attrs, type: "text", placeholder: "YYYY-MM-DD", inputmode: "numeric", spellcheck: "false" });
-    picker(input);
+    input.openMonth = picker(input);
     return input;
   }
 
-  return { DATE, dateInput };
+  return { DATE, dateInput, picker };
 };
