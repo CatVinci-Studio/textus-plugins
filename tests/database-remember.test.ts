@@ -172,10 +172,9 @@ it("writes a paste's or an undo's cells a note at a time, and sends the rows bac
   expect(data()).toBe(2);
 });
 
-it("0.12.0 asks for Textus 1.5.1-rc.2, so 1.5.1-rc.1 and 1.5.0 keep the version before", async () => {
+it("0.12.0 asks for Textus 1.5.1, so 1.5.0 keeps the version before", async () => {
   const { readFileSync } = await import("node:fs");
   const manifest = JSON.parse(readFileSync(new URL("../plugins/catvinci.database/textus-plugin.json", import.meta.url), "utf8"));
-  // The range names a pre-release: the app compares it as one
-  // (app/src-tauri/crates/plugins/src/catalog/fitting.rs runs_on).
-  expect(manifest.engines.textus).toBe(">=1.5.1-rc.2");
+  // Compared as the app does (app/src-tauri/crates/plugins/src/catalog/fitting.rs runs_on).
+  expect(manifest.engines.textus).toBe(">=1.5.1");
 });

@@ -9,7 +9,7 @@
   "license": "MIT",
   "repository": "https://github.com/CatVinci-Studio/textus-plugins",
   "engines": {
-    "textus": ">=1.5.1-rc.2"
+    "textus": ">=1.5.1"
   },
   "platforms": ["desktop", "ios"],
   "category": "notes",
