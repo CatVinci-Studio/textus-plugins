@@ -161,18 +161,18 @@ body.in-tab #bar {
   user-select: none;
   -webkit-user-select: none;
 }
-.tx-table td.title {
+/* The frozen columns (the title, unless the view says otherwise) stay at
+   the left: each one's place there is columns.js's (placeFrozen). */
+.tx-table td.frozen {
   position: sticky;
-  left: 0;
   z-index: 1;
   background: var(--doc-bg, var(--ui-bg));
 }
-.tx-table th[data-key="name"] {
-  left: 0;
+.tx-table th.frozen {
   z-index: 3;
 }
 @media (any-hover: hover) {
-  .tx-table tbody tr:hover > td.title {
+  .tx-table tbody tr:hover > td.frozen {
     background:
       linear-gradient(var(--ui-hover), var(--ui-hover)),
       var(--doc-bg, var(--ui-bg));
@@ -181,11 +181,8 @@ body.in-tab #bar {
 /* A block too narrow to hold the titles and more beside them (a phone):
    they scroll with the rest, or they would be all there is to see. */
 @container (max-width: 35em) {
-  .tx-table td.title {
+  .tx-table td.frozen {
     position: relative;
-  }
-  .tx-table th[data-key="name"] {
-    left: auto;
   }
 }
 
@@ -251,8 +248,11 @@ body.in-tab #bar {
 .tx-table td .tags .tx-tag {
   flex: none;
 }
+.tx-table td.title:not(.frozen) {
+  position: relative;
+}
 .tx-table td.title {
-  /* Sticky (above), it holds its open button too. */
+  /* Sticky (frozen, above) or not, it holds its open button. */
   padding-right: calc(var(--icon-button-s) + var(--space-2));
   font-weight: 500;
   cursor: default;
@@ -297,7 +297,7 @@ body.in-tab #bar {
 .tx-table td.in-range {
   background: var(--ui-selected);
 }
-.tx-table td.title.in-range {
+.tx-table td.frozen.in-range {
   background: linear-gradient(var(--ui-selected), var(--ui-selected)), var(--doc-bg, var(--ui-bg));
 }
 .tx-table tbody td.cell {

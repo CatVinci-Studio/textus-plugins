@@ -93,5 +93,41 @@ window.databaseColumns = function (page) {
     });
   }
 
-  return { sizeColumn, resizer, moveColumn };
+  // ---------------------------------------------------------- frozen
+  /** How many columns stay at the left as the rest scroll by, the title
+   *  the first: the view's own (frozenColumns), else the title alone. */
+  function frozen() {
+    const n = page.data.spec.freeze;
+    return Math.min(typeof n === "number" ? n : 1, page.data.columns.length + 1);
+  }
+  /** Whether column `key` is one of them. */
+  const isFrozen = (key) => ["name"].concat(page.data.columns).indexOf(key) < frozen();
+
+  /** Each frozen column's place at the left, by the widths the ones before
+   *  it are drawn at. A column that would reach past three quarters of the
+   *  block scrolls with the rest, or nothing else could be seen. #body
+   *  keeps a cell selected by keys out from under them and the head. */
+  const sheet = document.createElement("style");
+  document.head.append(sheet);
+  function placeFrozen() {
+    const body = document.getElementById("body");
+    const head = document.querySelector(".tx-table thead tr");
+    const heads = head ? [...head.children].filter((th) => th.classList.contains("frozen")) : [];
+    let rules = "";
+    let right = 0;
+    for (const [i, th] of heads.entries()) {
+      const left = th.offsetLeft - head.firstElementChild.offsetLeft;
+      if (i && left + th.offsetWidth > body.clientWidth * 0.75) break;
+      rules += ".tx-table tr > .frozen:nth-child(" + (i + 1) + ") { left: " + left + "px; }\n";
+      right = left + th.offsetWidth;
+    }
+    // A block too narrow for them (view.css): nothing stays.
+    rules = rules ? "@container not (max-width: 35em) {\n" + rules + "}\n" : "";
+    if (sheet.textContent !== rules) sheet.textContent = rules;
+    const stays = heads.length && getComputedStyle(heads[0]).left !== "auto";
+    body.style.scrollPaddingLeft = stays ? right + "px" : "";
+    body.style.scrollPaddingTop = head ? head.offsetHeight + "px" : "";
+  }
+
+  return { sizeColumn, resizer, moveColumn, frozen, isFrozen, placeFrozen };
 };

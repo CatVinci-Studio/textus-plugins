@@ -33,6 +33,8 @@
    *  renamed here: its note's path changes with it. */
   let drawn = null;
   let renamed = null;
+  /** A value changed here: rows keep the order drawn (table.js inPlace). */
+  let holding = false;
 
   const $ = (id) => document.getElementById(id);
   // Told its height limit (view.css): from its first paint, as it is
@@ -113,6 +115,9 @@
       { label: s("descending"), value: "desc" },
       { label: s("filter") + "…", value: "filter" },
     ];
+    // Notion's: the columns up to this one stay at the left, or none do.
+    const at = ["name"].concat(data.columns).indexOf(key) + 1;
+    items.push("separator", at <= frozen() ? { label: s("unfreeze"), value: "unfreeze" } : { label: s("freezeTo"), value: "freeze" });
     if (key !== "name")
       items.push(
         "separator",
@@ -132,6 +137,7 @@
     if (choice === "asc" || choice === "desc") setSpec({ sort: [{ key, desc: choice === "desc" }] });
     else if (choice === "filter") filterOn(key, th);
     else if (choice === "rename") post({ type: "renameProp", from: key });
+    else if (choice === "freeze" || choice === "unfreeze") setSpec({ freeze: choice === "freeze" ? ["name"].concat(data.columns).indexOf(key) + 1 : 0 });
     else if (choice === "hide") setSpec({ columns: data.columns.filter((c) => c !== key) });
     else if (choice === "delete") post({ type: "deleteProp", key });
     else if (String(choice).startsWith("type:")) setSpec({ types: { [key]: String(choice).slice(5) } });
@@ -151,7 +157,7 @@
   }
 
   // ------------------------------------------------------------- table
-  const { sizeColumn, resizer, moveColumn } = databaseColumns({
+  const { sizeColumn, resizer, moveColumn, frozen, isFrozen, placeFrozen } = databaseColumns({
     el, s, setSpec, render,
     get data() {
       return data;
@@ -174,7 +180,7 @@
     setCells,
   });
   const tables = databaseTable({
-    api, el, icon, s, post, shown, label, typeOf, TYPE_ICONS, columnMenu, addColumnMenu, sizeColumn, resizer, moveColumn,
+    api, el, icon, s, post, shown, label, typeOf, TYPE_ICONS, columnMenu, addColumnMenu, sizeColumn, resizer, moveColumn, isFrozen,
     capped: (list) => capped(list),
     moreMark: (total) => moreMark(total),
     editInline: edit.editInline,
@@ -189,6 +195,7 @@
     renamePage(row, title) {
       post({ type: "renamePage", rel: row.rel, title });
       renamed = row.rel;
+      holding = true;
       // What was typed, until the rows come back with it.
       row.name = title;
       tables.redraw(row.rel, "name");
@@ -200,6 +207,7 @@
   /** Cells set ({ rel, key, value }), shown at once: the host writes them
    *  and sends the rows back. */
   function setCells(cells) {
+    holding = true;
     if (cells.length === 1) post({ type: "set", ...cells[0] });
     else post({ type: "setMany", cells });
     for (const c of cells) {
@@ -301,13 +309,21 @@
   }
 
   // ---------------------------------------------------------------- frame
+  // The same view drawn anew keeps where it was scrolled to: WebKit takes
+  // a scroller whose content is replaced back to its start.
   function render() {
+    const body = $("body");
+    const same = drawn && data && drawn.folder === data.folder && drawn.index === data.index && drawn.spec && data.spec && drawn.spec.view === data.spec.view;
+    const x = body.scrollLeft;
+    const y = body.scrollTop;
     drawBody();
+    if (same && (body.scrollLeft !== x || body.scrollTop !== y)) body.scrollTo(x, y);
     drawn = data;
     watchWidth();
     grid.restore();
     watchCut();
     markCut();
+    placeFrozen();
   }
   /** More than the empty + column out of sight at the right: that edge
    *  fades (view.css). */
@@ -318,7 +334,7 @@
     body.toggleAttribute("data-cut", hidden > (plus ? plus.offsetWidth : 0) + 1);
   }
   $("body").addEventListener("scroll", markCut, { passive: true });
-  const cutWatch = typeof ResizeObserver === "function" ? new ResizeObserver(markCut) : null;
+  const cutWatch = typeof ResizeObserver === "function" ? new ResizeObserver(() => (markCut(), placeFrozen())) : null;
   /** Read again as the scroller or the table changes width. */
   function watchCut() {
     if (!cutWatch) return;
@@ -409,7 +425,9 @@
     if (data && data.spec && m.data.spec && data.spec.view !== m.data.spec.view) views.resetMonth();
     // Another base or view: what was undone there is not to be done here.
     if (!data || data.folder !== m.data.folder || data.index !== m.data.index) history.clear();
-    data = m.data;
+    const held = holding && tables.inPlace(drawn, m.data, renamed);
+    holding = !!held;
+    data = held || m.data;
     history.settle();
     if (editing) stale = true;
     else refresh();

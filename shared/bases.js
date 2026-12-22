@@ -80,6 +80,10 @@
       group: group ? keyOf(group) : null,
       groupOrder: Array.isArray(v.groupOrder) ? v.groupOrder.map((g) => (g === null ? "" : String(g))) : null,
       limit: typeof v.limit === "number" && v.limit > 0 ? v.limit : null,
+      // Textus's own, which Obsidian passes over: how many columns, the
+      // title the first, stay at the left as the rest scroll. None said,
+      // the title alone.
+      freeze: Number.isInteger(v.frozenColumns) && v.frozenColumns >= 0 ? v.frozenColumns : null,
       date: v.date ? keyOf(v.date) : null,
       end: v.end ? keyOf(v.end) : null,
       kinds,
@@ -125,6 +129,10 @@
     if (spec.limit !== undefined) {
       if (spec.limit) v.limit = spec.limit;
       else delete v.limit;
+    }
+    if (spec.freeze !== undefined) {
+      if (Number.isInteger(spec.freeze) && spec.freeze >= 0 && spec.freeze !== 1) v.frozenColumns = spec.freeze;
+      else delete v.frozenColumns;
     }
     for (const k of ["date", "end"])
       if (spec[k] !== undefined) {

@@ -14,7 +14,7 @@ window.databaseTable = function (page) {
     };
     const widths = data.spec.widths || {};
     const th = (key) => {
-      const node = el("th", { tabindex: "0", "data-key": key, onclick: (e) => page.columnMenu(e.currentTarget, key) },
+      const node = el("th", { class: page.isFrozen(key) ? "frozen" : null, tabindex: "0", "data-key": key, onclick: (e) => page.columnMenu(e.currentTarget, key) },
         icon(TYPE_ICONS[typeOf(key)]), label(key), sorted(key), page.resizer(key));
       // A column but the title is dragged by its grip, the pill on its head,
       // to a new place; the head itself is clicked for its menu.
@@ -44,7 +44,7 @@ window.databaseTable = function (page) {
   /** A page's title, the arrow beside it to open it. The first is where
    *  Tab comes into the table. */
   function titleCell(row, first) {
-    const td = el("td", { class: "title", "data-key": "name", title: row.name, tabindex: first ? "0" : "-1" });
+    const td = el("td", { class: page.isFrozen("name") ? "title frozen" : "title", "data-key": "name", title: row.name, tabindex: first ? "0" : "-1" });
     fillTitle(td, row);
     return td;
   }
@@ -60,7 +60,7 @@ window.databaseTable = function (page) {
   function fill(td, row, key) {
     const type = typeOf(key);
     const value = row.props[key];
-    td.className = "cell cell-" + type + (td.classList.contains("sized") ? " sized" : "");
+    td.className = "cell cell-" + type + (td.classList.contains("sized") ? " sized" : "") + (page.isFrozen(key) ? " frozen" : "");
     td.dataset.key = key;
     td.tabIndex = -1;
     td.replaceChildren(shown(value, type, key) || "");
@@ -77,6 +77,28 @@ window.databaseTable = function (page) {
     const row = page.data.rows.find((r) => r.rel === rel);
     if (!td || !row) return;
     keepMarks(td, () => (key === "name" ? fillTitle(td, row) : fill(td, row, key)));
+  }
+
+  /** `next` with its rows in the order `was` drew them, when they are the
+   *  same notes under the same view and rules (one may have the new path
+   *  `renamed` gave it): a value changed here moves no row, as in Notion -
+   *  the view's sort comes back as its rules change or it is opened again.
+   *  Otherwise `next` as it is, and null to say the order is let go. */
+  function inPlace(was, next, renamed) {
+    const bare = (spec) => JSON.stringify(Object.assign({}, spec, { widths: null }));
+    if (!was || !next || was.error || next.error || was.missing || next.missing || next.plugin || !next.spec || !was.spec) return null;
+    if (next.spec.view !== "table" || was.folder !== next.folder || was.index !== next.index || bare(was.spec) !== bare(next.spec)) return null;
+    if (was.rows.length !== next.rows.length) return null;
+    const by = new Map(next.rows.map((r) => [r.rel, r]));
+    const lost = was.rows.filter((r) => !by.has(r.rel));
+    let moved = null;
+    if (lost.length) {
+      const known = new Set(was.rows.map((r) => r.rel));
+      const fresh = next.rows.filter((r) => !known.has(r.rel));
+      if (lost.length !== 1 || fresh.length !== 1 || lost[0].rel !== renamed) return null;
+      moved = fresh[0];
+    }
+    return Object.assign({}, next, { rows: was.rows.map((r) => by.get(r.rel) || moved) });
   }
 
   /** Whether `next` draws as the table `was` does but for its values:
@@ -155,5 +177,5 @@ window.databaseTable = function (page) {
     return button;
   }
 
-  return { table, redraw, sameTable, patch, optionsMenu };
+  return { table, redraw, sameTable, inPlace, patch, optionsMenu };
 };

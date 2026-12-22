@@ -293,12 +293,14 @@ test("rows that change places while a cell is edited: the value and the selectio
   await expect(cellOf(page, 3, "owner")).toHaveText("Ben");
   await expect(cellOf(page, 3, "owner")).toHaveClass(/active/);
   await expect(cellOf(page, 2, "owner")).toHaveText("Ana");
-  // Swapped back with nothing being edited: the same, at once.
+  // Sorted back after the value set here: the rows stay where they are
+  // drawn (as in Notion), the selection with them.
   const back = data(12);
   back.data.rows[2].props.owner = "Ben";
   await receive(page, back);
-  await expect(cellOf(page, 2, "owner")).toHaveClass(/active/);
-  await expect(cellOf(page, 2, "owner")).toHaveText("Ben");
+  await expect(page.locator(".tx-table tbody tr[data-rel]").nth(3)).toHaveAttribute("data-rel", "Tasks/Task 03.md");
+  await expect(cellOf(page, 3, "owner")).toHaveClass(/active/);
+  await expect(cellOf(page, 3, "owner")).toHaveText("Ben");
 });
 
 test("a key pressed just after a scroll finds the unseen field already on the selected cell", async ({ page }) => {
