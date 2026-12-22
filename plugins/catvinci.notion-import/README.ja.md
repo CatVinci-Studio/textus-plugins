@@ -31,6 +31,7 @@ Notion のエクスポートを、開いているフォルダの普通の Markdo
 
 ## 更新履歴
 
+- **0.7.15** - Built with the database plugin's newer reading of a base, which knows a view's frozen columns (`frozenColumns`); what it imports is unchanged.
 - **0.7.14** - Its icon is Notion's own logo.
 - **0.7.13** - A simpler icon, drawn in the text colour.
 - **0.7.12** - Its page is in every language Textus speaks. In Chinese, a database is 数据库, and 知识库 is only the Wiki plugin's name. Every language calls the Wiki plugin by its current name.
