@@ -28,18 +28,38 @@ window.databaseTable = function (page) {
     };
     const head = el("tr", null, th("name"), data.columns.map(th),
       el("th", { class: "plus", tabindex: "0", "aria-label": s("newProperty"), onclick: (e) => page.addColumnMenu(e.currentTarget) }, icon("plus")));
-    const rows = page.capped(data.rows).map((row, i) =>
-      el("tr", { "data-rel": row.rel }, titleCell(row, i === 0), data.columns.map((key) => fill(el("td"), row, key)), el("td", { class: "plus" })));
+    const rows = page.capped(data.rows).map(bodyRow);
     const span = String(data.columns.length + 2);
-    const more = page.moreMark(data.rows);
+    const more = moreRow();
     // New where the row it makes will be: after the last one shown.
     const tail = [
       el("tr", { class: "new-row" }, el("td", { colspan: span }, newRowButton())),
-      more && el("tr", { class: "more-row" }, el("td", { colspan: span }, more)),
+      more,
     ];
     const frame = el("div", { class: "tx-table-frame" }, el("table", { class: "tx-table" }, el("thead", null, head), el("tbody", null, rows, tail)));
     for (const [key, px] of Object.entries(widths)) page.sizeColumn(frame, key, px);
     return el("div", null, frame);
+  }
+
+  const bodyRow = (row, i) =>
+    el("tr", { "data-rel": row.rel }, titleCell(row, i === 0), page.data.columns.map((key) => fill(el("td"), row, key)), el("td", { class: "plus" }));
+  /** What stands for the rows not drawn, if any. */
+  function moreRow() {
+    const more = page.moreMark(page.data.rows);
+    return more && el("tr", { class: "more-row" }, el("td", { colspan: String(page.data.columns.length + 2) }, more));
+  }
+  /** The rows let through since the table was drawn, added at its end: those
+   *  there are left as they are. */
+  function grow() {
+    const body = document.querySelector(".tx-table tbody");
+    const from = body.querySelectorAll(":scope > tr[data-rel]").length;
+    const rows = document.createDocumentFragment();
+    rows.append(...page.capped(page.data.rows).slice(from).map((row, i) => bodyRow(row, from + i)));
+    for (const [key, px] of Object.entries(page.data.spec.widths || {})) page.sizeColumn(rows, key, px);
+    body.querySelector(":scope > .more-row").remove();
+    body.querySelector(":scope > .new-row").before(rows);
+    const more = moreRow();
+    if (more) body.append(more);
   }
 
   /** A page's title, the arrow beside it to open it. The first is where
@@ -187,5 +207,5 @@ window.databaseTable = function (page) {
     return button;
   }
 
-  return { table, redraw, sameTable, inPlace, patch, optionsMenu };
+  return { table, grow, redraw, sameTable, inPlace, patch, optionsMenu };
 };

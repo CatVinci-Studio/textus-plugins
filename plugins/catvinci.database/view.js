@@ -7,9 +7,13 @@
 (function () {
   "use strict";
   const api = acquireTextusApi();
-  /** In a tab of its own: rows drawn at first, and again each time the list
-   *  is scrolled to its end, when the view sets no limit of its own. */
+  /** Rows drawn at first, more coming as the list is scrolled to its end:
+   *  in a tab of its own (or as many as the view's limit), and in a document,
+   *  where they fill the tallest block at once. */
   const PAGE = 25;
+  const FIRST = 50;
+  /** Rows a document's table draws more at a time (a tab's, a PAGE). */
+  const STEP = 100;
   const TYPES = ["text", "number", "select", "tags", "date", "checkbox", "url"];
   const TYPE_ICONS = { text: "text", number: "number", select: "select", tags: "multi", date: "date", checkbox: "checkbox", url: "url" };
   // The order tones are given in (design standard 3.4).
@@ -166,7 +170,9 @@
     // Rows that came while it was typed in are drawn once it ends.
     setEditing(on) {
       editing = on;
-      if (!on && stale) Promise.resolve().then(() => !editing && stale && refresh());
+      if (on) return;
+      if (stale) Promise.resolve().then(() => !editing && stale && refresh());
+      lookAgain();
     },
     refresh: (force) => refresh(force),
   });
@@ -229,19 +235,20 @@
   }
 
   // ------------------------------------------------------ how many shown
-  // In a document every row, or as many as the view's own limit and a button
-  // for the rest; in a tab the rows as they are scrolled to.
-  const cap = () => (inTab() ? (data.spec.limit || PAGE) + more : (!all && data.spec.limit) || Infinity);
+  // Every row, drawn as the list is scrolled to - but in a document, a view
+  // with a limit shows that many, then a button for the rest.
+  const limited = () => !inTab() && !all && !!data.spec.limit;
+  const cap = () => (limited() ? data.spec.limit : inTab() ? (data.spec.limit || PAGE) + more : Math.max(data.spec.limit || 0, FIRST) + more);
   // Rows just made in the view are shown beside those (made.js).
   const made = databaseMade();
   const shownOf = (list) => cap() + made.count(list);
   const capped = (list) => list.slice(0, shownOf(list));
-  /** The end of a list cut short: in a document, "Show N more"; in a tab,
-   *  scrolled into view, the next rows come. */
+  /** The end of a list cut short: past a limit, "Show N more"; else a mark,
+   *  and as it is scrolled into view the next rows come. */
   function moreMark(list) {
     const hidden = list.length - shownOf(list);
     if (hidden <= 0) return null;
-    if (!inTab())
+    if (limited())
       return el("button", { type: "button", class: "tx-button small show-more", onclick: () => {
         all = true;
         render();
@@ -255,12 +262,27 @@
   const nearEnd = new IntersectionObserver(
     (seen) => {
       if (!seen.some((x) => x.isIntersecting) || editing) return;
-      more += PAGE;
-      render();
+      const table = document.querySelector(".tx-table .more");
+      // A table draws the rows that come and no other; another view is drawn
+      // again, so twice as many each time.
+      more += !table ? PAGE + more : inTab() ? PAGE : STEP;
+      if (!table) return render();
+      nearEnd.disconnect();
+      tables.grow();
+      grid.restore();
     },
     // Past New too, which is between the last row and the mark.
     { root: $("body"), rootMargin: "0px 0px 240px 0px" },
   );
+
+  /** The marks looked at again: one that came in sight while a field was
+   *  typed in was passed over. */
+  function lookAgain() {
+    for (const mark of document.querySelectorAll("#body .more")) {
+      nearEnd.unobserve(mark);
+      nearEnd.observe(mark);
+    }
+  }
 
   const views = databaseViews({
     el, icon, s, post, setSpec, shown, tag, isStatus, label, pageLink, newButton, capped, moreMark, render,
@@ -426,7 +448,10 @@
       return;
     }
     if (!m || m.type !== "data") return;
-    if (data && data.spec && m.data.spec && data.spec.view !== m.data.spec.view) views.resetMonth();
+    if (data && data.spec && m.data.spec && data.spec.view !== m.data.spec.view) {
+      views.resetMonth();
+      more = 0;
+    }
     // Another limit set: "Show N more" was for the one before.
     if (data && data.spec && m.data.spec && data.spec.limit !== m.data.spec.limit) all = false;
     // Another base or view: what was undone there is not to be done here.

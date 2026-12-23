@@ -203,6 +203,67 @@ test("a .base file's tab still shows rows as they are scrolled to, no button", a
   await expect(page.locator(".show-more")).toHaveCount(0);
 });
 
+/** `n` rows in a block held to Textus's height, the first column widened. */
+async function long(page: Page, n: number, spec = {}) {
+  await page.setViewportSize({ width: 900, height: 700 });
+  await table(page, 3);
+  await page.evaluate(() => document.documentElement.style.setProperty("--block-max-height", "560px"));
+  await receive(page, data(n, { widths: { owner: 320 }, ...spec }));
+}
+const drawnRows = (page: Page) => page.locator(".tx-table tbody tr[data-rel]").count();
+const toEnd = (page: Page) => page.evaluate(() => document.getElementById("body")!.scrollTo(0, 1e6));
+
+test("a very long table in a document draws its rows as they are scrolled to, all of them, those drawn left as they are", async ({ page }) => {
+  await long(page, 400);
+  expect(await drawnRows(page)).toBe(50);
+  await expect(page.locator(".show-more")).toHaveCount(0);
+  await cellOf(page, 2, "owner").click();
+  await page.evaluate(() => ((window as any).__first = document.querySelector(".tx-table tbody tr[data-rel]")));
+  await expect.poll(async () => (await toEnd(page), drawnRows(page))).toBe(400);
+  const rels = await page.locator(".tx-table tbody tr[data-rel]").evaluateAll((all) => all.map((r) => (r as HTMLElement).dataset.rel));
+  expect(rels).toEqual(data(400).data.rows.map((r) => r.rel));
+  expect(await page.evaluate(() => (window as any).__first.isConnected)).toBe(true);
+  await expect(cellOf(page, 2, "owner")).toHaveClass(/active/);
+  // The rows that came are as the others: the column's width, New after them.
+  expect(await cellOf(page, 399, "owner").evaluate((td) => td.style.width)).toBe("320px");
+  expect(await page.locator(".tx-table tbody tr:not([data-rel])").evaluateAll((all) => all.map((r) => r.className))).toEqual(["new-row"]);
+});
+
+test("the end near while a cell is typed in: the next rows come once it is done", async ({ page }) => {
+  await long(page, 400);
+  // The end 300 px under what shows, then 150: near enough for the next rows
+  // (240), the cell edited still in sight.
+  const endAt = (px: number) =>
+    page.evaluate(async (px) => {
+      const body = document.getElementById("body")!;
+      body.scrollTop += document.querySelector(".more")!.getBoundingClientRect().top - body.getBoundingClientRect().bottom - px;
+      await new Promise((r) => setTimeout(r, 100));
+    }, px);
+  await endAt(300);
+  expect(await drawnRows(page)).toBe(50);
+  await cellOf(page, 28, "owner").dblclick();
+  await endAt(150);
+  await expect(editor(page)).toBeFocused();
+  expect(await drawnRows(page)).toBe(50);
+  await page.keyboard.press("Escape");
+  await expect.poll(() => drawnRows(page)).toBeGreaterThan(50);
+});
+
+test("another layout of the view starts from its first rows, however far the table was scrolled", async ({ page }) => {
+  await long(page, 400);
+  await expect.poll(async () => (await toEnd(page), drawnRows(page))).toBe(400);
+  await receive(page, data(400, { view: "list" }));
+  expect(await page.locator(".rows-list li").count()).toBeLessThanOrEqual(125);
+});
+
+test("Show N more past a limit goes on as the rows are scrolled to", async ({ page }) => {
+  await long(page, 400, { limit: 10 });
+  expect(await drawnRows(page)).toBe(10);
+  await page.locator(".show-more").click();
+  expect(await drawnRows(page)).toBe(50);
+  await expect.poll(async () => (await toEnd(page), drawnRows(page))).toBe(400);
+});
+
 test("a table tells Textus how wide its columns are, and again as a column widens", async ({ page }) => {
   await table(page);
   const widths = async () => (await sent(page)).filter((m: any) => "contentWidth" in m).map((m: any) => m.contentWidth);
