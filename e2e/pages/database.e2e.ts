@@ -241,7 +241,7 @@ test("the end near while a cell is typed in: the next rows come once it is done"
     }, px);
   await endAt(300);
   expect(await drawnRows(page)).toBe(50);
-  await cellOf(page, 28, "owner").dblclick();
+  await cellOf(page, 36, "owner").dblclick();
   await endAt(150);
   await expect(editor(page)).toBeFocused();
   expect(await drawnRows(page)).toBe(50);
