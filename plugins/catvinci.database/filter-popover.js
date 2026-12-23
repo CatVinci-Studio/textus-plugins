@@ -39,10 +39,14 @@ window.databaseFilterPopover = function (page) {
   }
 
   let open = null;
+  /** Stops the bubble following its chip, and gives back any room. */
+  let letGo = null;
   function close() {
     if (!open) return;
     open.remove();
     open = null;
+    if (letGo) letGo();
+    letGo = null;
     document.removeEventListener("pointerdown", outside, true);
     document.removeEventListener("keydown", escape, true);
   }
@@ -125,10 +129,12 @@ window.databaseFilterPopover = function (page) {
       clear,
     );
     draw();
-    const at = chip.getBoundingClientRect();
-    open.style.left = at.left + window.scrollX + "px";
-    open.style.top = at.bottom + window.scrollY + 8 + "px";
+    // On the page's own screen, under its chip or over it where there is
+    // no room below: placed, it makes the block no taller.
     document.body.append(open);
+    const held = window.databaseFloat.hold(open, chip, { gap: 8 });
+    letGo = held.stop;
+    open.setAttribute("data-bubble-tail", held.side === "above" ? "bottom" : "top");
     document.addEventListener("pointerdown", outside, true);
     document.addEventListener("keydown", escape, true);
   }

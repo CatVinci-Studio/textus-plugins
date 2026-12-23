@@ -1,0 +1,67 @@
+/* A database page's density: Notion's, at the interface's size (the
+   block's zoom: fixed), through Textus's own tokens so every size still
+   follows Interface Size. Text, tags and the bar's controls at the list
+   size (14 px at Medium), icons as tall as that text, controls a step
+   shorter than Textus's own - the date's month and the filter's bubble
+   too, which are this page's. A phone keeps its own sizes, a fingertip's.
+   Loaded after view.css. */
+html:not([data-window-chrome="mobile"]) body {
+  --text-body: var(--text-list);
+  --text-secondary: var(--text-list);
+  --text-control: var(--text-list);
+  /* 14 px of the icons' 18 (a desktop's scale is one for every Interface
+     Size); Chromium 105 divides no length by a length. */
+  --icon-scale: 0.78;
+  --control-height-sm: calc(var(--control-height) - 2px);
+  --icon-button-s: calc(var(--text-list) + var(--space-2) + 2px);
+}
+/* The view tabs' words as the rest of the bar's, not a caption's. */
+html:not([data-window-chrome="mobile"]) #views {
+  --text-footnote: var(--text-list);
+}
+
+/* Dense, as a database reads: every column one width, the title's wider,
+   whatever the block's width or the values; the block scrolls sideways
+   when they don't fit. A column dragged wider keeps its own width (on its
+   cells). A table of no width of its own is laid out by its head alone:
+   the columns' widths, not shared out across the block. Notion's sizes at
+   Medium: a column 200 px, the title's 280, a line of text 20 px with 6 px
+   above and below it and 8 px at its sides - a row 33 px with its hairline,
+   the head 32. */
+.tx-table {
+  --cell-x: var(--space-2);
+  --cell-y: calc(var(--space-1) + 2px);
+  --cell-line: calc(var(--text-list) + var(--cell-y));
+  width: 0;
+  table-layout: fixed;
+}
+.tx-table :is(th, td) {
+  height: auto;
+  padding: var(--cell-y) var(--cell-x);
+  line-height: var(--cell-line);
+}
+.tx-table th {
+  box-sizing: border-box;
+  width: calc(var(--text-list) * 100 / 7);
+  height: calc(var(--cell-line) + 2 * var(--cell-y));
+  padding-block: calc(var(--cell-y) - 0.5px);
+  font-weight: 400;
+}
+.tx-table th[data-key="name"] {
+  width: calc(var(--text-list) * 20);
+}
+.tx-table th.plus {
+  width: var(--space-8);
+}
+/* The icons a line tall, centred on the head's name. */
+.tx-table th .tx-icon {
+  vertical-align: calc((var(--cell-line) - var(--text-list)) / -2 + 1px);
+}
+/* A tag is taller than a line of text: its cell gives it the room from
+   its own margins, so the row stays as tall as the others. */
+.tx-table td:is(.cell-select, .cell-tags) {
+  padding-block: calc(var(--cell-y) - 1px);
+}
+.tx-table td > :is(.tx-tag, .tags) {
+  vertical-align: top;
+}

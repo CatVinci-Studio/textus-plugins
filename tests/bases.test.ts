@@ -108,6 +108,22 @@ describe("a base", () => {
     ).not.toHaveProperty("columnSize");
   });
 
+  it("keeps how many columns are frozen in the view (frozenColumns), the title alone unsaid", () => {
+    const { base } = db.parseBase("views:\n  - type: table\n    name: Table\n");
+    expect(db.viewSpec(base, 0).freeze).toBe(null);
+    const view = (b: unknown) => (load(db.writeBase(b)) as { views: Record<string, unknown>[] }).views[0];
+    const three = db.setView(base, 0, { freeze: 3 });
+    expect(view(three)).toEqual({ type: "table", name: "Table", frozenColumns: 3 });
+    expect(db.viewSpec(three, 0).freeze).toBe(3);
+    const none = db.setView(three, 0, { freeze: 0 });
+    expect(view(none).frozenColumns).toBe(0);
+    expect(db.viewSpec(none, 0).freeze).toBe(0);
+    // Back to the title alone: nothing written.
+    expect(view(db.setView(none, 0, { freeze: 1 }))).not.toHaveProperty("frozenColumns");
+    // A value that isn't a count is passed over.
+    expect(db.viewSpec(db.parseBase("views:\n  - type: table\n    frozenColumns: two\n").base, 0).freeze).toBe(null);
+  });
+
   it("writes a view's change back and keeps what it doesn't know", () => {
     const { base } = db.parseBase(SOURCE);
     const next = db.setView(base, 0, {

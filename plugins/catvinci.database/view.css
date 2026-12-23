@@ -6,7 +6,7 @@ body {
   margin: 0;
   background: transparent;
   font-family: var(--font-sans);
-  font-size: var(--text-body);
+  font-size: var(--text-list);
   color: var(--ui-text);
 }
 /* A column: the bar and its notes, then #body, the one scroller, holding
@@ -30,7 +30,6 @@ html.limited {
   flex: none;
 }
 #body {
-  /* What opens in it (a date's month) is placed in it and scrolls with it. */
   position: relative;
   flex: 0 1 auto;
   min-height: 0;
@@ -46,15 +45,18 @@ body.in-tab {
 body.in-tab #body {
   flex: 1 1 auto;
 }
-/* More past the right edge fades; at the left the titles stay put over
-   what has gone by, so that edge doesn't. */
-#body.tx-scroll-fade[data-more-left]:not([data-more-right]) {
+/* More past the right edge fades, a short way, and only where more than
+   the empty + column is out of sight (data-cut, view.js): a column that
+   ends at the edge reads whole. At the left the titles stay put over what
+   has gone by, so that edge doesn't. */
+#body.tx-scroll-fade[data-more-right] {
+  -webkit-mask-image: linear-gradient(to right, currentColor calc(100% - var(--space-3)), transparent);
+  mask-image: linear-gradient(to right, currentColor calc(100% - var(--space-3)), transparent);
+}
+#body.tx-scroll-fade[data-more-left]:not([data-more-right]),
+#body.tx-scroll-fade:not([data-cut]) {
   -webkit-mask-image: none;
   mask-image: none;
-}
-#body.tx-scroll-fade[data-more-left][data-more-right] {
-  -webkit-mask-image: linear-gradient(to right, currentColor calc(100% - var(--space-6)), transparent);
-  mask-image: linear-gradient(to right, currentColor calc(100% - var(--space-6)), transparent);
 }
 
 /* The bar: the views, the sorts and filters, then the count and actions
@@ -103,12 +105,32 @@ body.in-tab #bar {
 #view-pick {
   display: none;
 }
-#bar:is([data-fit="wrap"], [data-fit="wrap-tight"], [data-fit="wrap-tighter"], [data-fit="compact"]) #rules {
-  grid-area: 2 / 1 / 3 / -1;
-  flex-wrap: wrap;
+/* Too narrow for the rules beside the views: one button for them all,
+   "Filter · 2 / Sort · 1", their chips in a bubble under it - the bar
+   never takes a second line. */
+#rules-fold {
+  grid-area: 1 / 2;
+  display: none;
+  white-space: nowrap;
 }
-#bar:is([data-fit="tight"], [data-fit="tighter"], [data-fit="wrap-tight"], [data-fit="wrap-tighter"], [data-fit="compact"]) #count,
-#bar:is([data-fit="tighter"], [data-fit="wrap-tighter"], [data-fit="compact"]) #end .label,
+#bar:is([data-fit="fold"], [data-fit="fold-tight"], [data-fit="fold-tighter"], [data-fit="compact"]) #rules {
+  display: none;
+}
+#bar:is([data-fit="fold"], [data-fit="fold-tight"], [data-fit="fold-tighter"], [data-fit="compact"]) #rules-fold:not([hidden]) {
+  display: inline-flex;
+}
+.rules-popover {
+  position: fixed;
+  top: 0;
+  left: 0;
+  z-index: 10;
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1);
+  max-width: min(24em, calc(100vw - var(--space-4)));
+}
+#bar:is([data-fit="tight"], [data-fit="tighter"], [data-fit="fold-tight"], [data-fit="fold-tighter"], [data-fit="compact"]) #count,
+#bar:is([data-fit="tighter"], [data-fit="fold-tighter"], [data-fit="compact"]) #end .label,
 #bar[data-fit="compact"] #views {
   display: none;
 }
@@ -139,18 +161,18 @@ body.in-tab #bar {
   user-select: none;
   -webkit-user-select: none;
 }
-.tx-table td.title {
+/* The frozen columns (the title, unless the view says otherwise) stay at
+   the left: each one's place there is columns.js's (placeFrozen). */
+.tx-table td.frozen {
   position: sticky;
-  left: 0;
   z-index: 1;
   background: var(--doc-bg, var(--ui-bg));
 }
-.tx-table th[data-key="name"] {
-  left: 0;
+.tx-table th.frozen {
   z-index: 3;
 }
 @media (any-hover: hover) {
-  .tx-table tbody tr:hover > td.title {
+  .tx-table tbody tr:hover > td.frozen {
     background:
       linear-gradient(var(--ui-hover), var(--ui-hover)),
       var(--doc-bg, var(--ui-bg));
@@ -159,11 +181,8 @@ body.in-tab #bar {
 /* A block too narrow to hold the titles and more beside them (a phone):
    they scroll with the rest, or they would be all there is to see. */
 @container (max-width: 35em) {
-  .tx-table td.title {
+  .tx-table td.frozen {
     position: relative;
-  }
-  .tx-table th[data-key="name"] {
-    left: auto;
   }
 }
 
@@ -205,36 +224,13 @@ body.in-tab #bar {
 .tx-table tr.new-row td {
   padding: var(--space-1) var(--space-2);
 }
-.tx-table th .tx-icon:last-child:not(:first-child) {
+.tx-table th .tx-icon:not(:first-child) {
   margin: 0 0 0 var(--space-1);
 }
 .tx-table :is(th, td).plus {
   width: var(--space-8);
   padding: 0;
   text-align: center;
-}
-/* Dense, as a database reads: every column one width, the title's wider,
-   whatever the block's width or the values; the block scrolls sideways
-   when they don't fit. A column dragged wider keeps its own width (on its
-   cells). A table of no width of its own is laid out by its head alone:
-   the columns' widths, not shared out across the block. */
-.tx-table {
-  width: 0;
-  table-layout: fixed;
-}
-.tx-table th {
-  width: 12.5em;
-}
-.tx-table th[data-key="name"] {
-  width: 17.5em;
-}
-.tx-table th.plus {
-  width: var(--space-8);
-}
-/* One line a row: a value longer than its cell is cut short, whole on
-   hover (its title) or when the cell is edited. */
-.tx-table td {
-  height: calc(var(--control-height-sm) + var(--space-2));
 }
 .tx-table td.cell,
 .tx-table td.title {
@@ -252,21 +248,18 @@ body.in-tab #bar {
 .tx-table td .tags .tx-tag {
   flex: none;
 }
-.tx-table td.cell-text,
-.tx-table td.cell-number,
-.tx-table td.cell-date,
-.tx-table td.cell-url {
-  cursor: text;
+.tx-table td.title:not(.frozen) {
+  position: relative;
 }
 .tx-table td.title {
-  /* Sticky (above), it holds its open button too. */
-  padding-right: calc(var(--control-height-sm) + var(--space-3));
+  /* Sticky (frozen, above) or not, it holds its open button. */
+  padding-right: calc(var(--icon-button-s) + var(--space-2));
   font-weight: 500;
-  cursor: text;
+  cursor: default;
 }
 .tx-table td.title .open {
   position: absolute;
-  top: var(--space-1);
+  top: calc(50% - var(--icon-button-s) / 2);
   right: var(--space-1);
   opacity: 0;
 }
@@ -290,18 +283,71 @@ body.in-tab #bar {
 .cell-input {
   min-width: 9em;
 }
-/* A cell being edited is the field: a square ring in the accent on the
-   cell's own grid lines, the text where it was - no box, corners or fill
-   of the field's own. */
-.tx-table td.editing {
-  outline: 2px solid var(--ui-accent);
-  outline-offset: -1px;
-  cursor: text;
+/* The cell selected: one square ring in the accent inside its grid lines,
+   none of the focus rings Textus draws round a focused element; a block
+   of cells tinted. Edited, the field over it draws the ring instead. */
+.tx-table td:is(:focus, :focus-visible) {
+  outline: none;
 }
-.cell-field {
+.tx-table td.active,
+.tx-table tr.draft-row td.editing {
+  outline: 2px solid var(--ui-accent);
+  outline-offset: -2px;
+}
+.tx-table td.in-range {
+  background: var(--ui-selected);
+}
+.tx-table td.frozen.in-range {
+  background: linear-gradient(var(--ui-selected), var(--ui-selected)), var(--doc-bg, var(--ui-bg));
+}
+.tx-table tbody td.cell {
+  user-select: none;
+  -webkit-user-select: none;
+}
+/* The field a cell is edited in, laid over it (cell-edit.js): as the cell
+   is, square, at least as wide, wrapping and growing down past it. While
+   the cell is only selected it waits over it unseen, taking the keys. */
+textarea.cell-editor,
+textarea.cell-editor:focus {
+  position: fixed;
+  top: 0;
+  left: 0;
+  z-index: 9;
+  box-sizing: border-box;
+  min-height: 0;
+  margin: 0;
+  border: none;
+  border-radius: 0;
+  outline: 2px solid var(--ui-accent);
+  outline-offset: -2px;
+  background: var(--doc-bg, var(--ui-bg));
+  box-shadow: var(--shadow-popover);
+  color: var(--ui-text);
+  overflow-y: auto;
+  resize: none;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+/* Unseen, it is a sliver at the cell's corner, moved by a transform. */
+textarea.cell-editor.sink {
+  width: 2px;
+  height: var(--space-4);
+  padding: 0;
+  overflow: hidden;
+  opacity: 0;
+  pointer-events: none;
+  caret-color: transparent;
+}
+.float-room {
+  flex: none;
+}
+/* A draft row's title typed in its cell: the cell is the field. */
+input.cell-field,
+input.cell-field:focus {
   box-sizing: border-box;
   width: 100%;
   min-width: 0;
+  min-height: 0;
   margin: 0;
   padding: 0;
   border: none;

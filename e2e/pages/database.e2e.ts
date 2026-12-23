@@ -1,143 +1,193 @@
 import { expect, test, type Page } from "@playwright/test";
-import { open, receive, sent } from "./page";
+import { receive, sent } from "./page";
+import { cellOf, data, errors, sets, table } from "./database-page";
 
 // catvinci.database's table, as a ```base block's page in a document (or
 // a .base file's tab): its cells edited in place, how many rows it shows,
 // how wide it asks to be, and how its columns move.
 
-const PLUGIN = "catvinci.database";
-const rows = (n: number) =>
-  Array.from({ length: n }, (_, i) => ({
-    rel: `Tasks/Task ${String(i + 1).padStart(2, "0")}.md`,
-    name: `Task ${String(i + 1).padStart(2, "0")}`,
-    props: { status: i % 2 ? "Done" : "Doing", owner: "Ana", due: "2026-12-04" },
-  }));
-const data = (n: number, spec: Record<string, unknown> = {}) => ({
-  type: "data",
-  data: {
-    spec: { view: "table", sort: [], filters: [], widths: {}, limit: null, ...spec },
-    index: 0,
-    views: [{ name: "Table", type: "table" }],
-    folder: "Tasks",
-    rows: rows(n),
-    columns: ["status", "owner", "due"],
-    keys: ["status", "owner", "due"],
-    types: { status: "select", owner: "text", due: "date" },
-    options: { status: ["Doing", "Done"] },
-    groups: [],
-    group: null,
-  },
-});
-
-const errors: string[] = [];
-async function table(page: Page, n = 12, options: { inTab?: boolean; api?: "1.13" | "old" } = {}, spec = {}) {
-  errors.length = 0;
-  page.on("pageerror", (e) => errors.push(String(e)));
-  await open(page, PLUGIN, "view.html", options);
-  await receive(page, data(n, spec));
-  await expect(page.locator(".tx-table tbody tr[data-rel]").first()).toBeVisible();
-  // The bar fits itself in the next frame.
-  await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
-}
-const cellOf = (page: Page, row: number, key: string) =>
-  page.locator(".tx-table tbody tr[data-rel]").nth(row).locator(`td[data-key="${key}"]`);
-const sets = async (page: Page) => (await sent(page)).filter((m: any) => m.type === "set" || m.type === "renamePage");
-
 test.afterEach(() => expect(errors).toEqual([]));
 
-test("a cell being edited is the field: a square accent ring on the cell, a field with no box, no tooltip", async ({ page }) => {
-  await table(page);
-  const owner = cellOf(page, 0, "owner");
-  await expect(owner).toHaveAttribute("title", "Ana");
-  await owner.click();
-  const field = owner.locator("input");
-  await expect(field).toBeFocused();
-  await expect(owner).not.toHaveAttribute("title", /.*/);
-  const ring = await owner.evaluate((td) => {
-    const s = getComputedStyle(td);
-    return [s.outlineStyle, s.outlineWidth, s.outlineColor];
-  });
-  expect(ring).toEqual(["solid", "2px", "rgb(0, 102, 255)"]);
-  const look = await field.evaluate((input) => {
-    const s = getComputedStyle(input);
-    return [s.borderTopStyle, s.borderTopLeftRadius, s.backgroundColor, input.className];
-  });
-  expect(look).toEqual(["none", "0px", "rgba(0, 0, 0, 0)", "cell-field"]);
-  // The title's cell too, its whole name in the field and no tooltip.
-  const title = cellOf(page, 1, "name");
-  await title.click();
-  await expect(title).not.toHaveAttribute("title", /.*/);
-  await expect(title).toHaveClass(/editing/);
-});
+const editor = (page: Page) => page.locator("textarea.cell-editor:not(.sink)");
+const box = async (page: Page, selector: string) => (await page.locator(selector).first().boundingBox())!;
 
-test("Enter keeps, Esc drops, Tab and Shift+Tab keep and go on to the next or the previous cell", async ({ page }) => {
+test("Enter keeps, Esc drops, Tab and Shift+Tab keep and move the selection on", async ({ page }) => {
   await table(page);
-  await cellOf(page, 0, "owner").click();
+  await cellOf(page, 0, "owner").dblclick();
   await page.keyboard.type("Ben");
   await page.keyboard.press("Enter");
   expect(await sets(page)).toEqual([{ type: "set", rel: "Tasks/Task 01.md", key: "owner", value: "Ben" }]);
   await expect(cellOf(page, 0, "owner")).toHaveText("Ben");
+  // Kept, the cell is still the one selected; Enter edits it again.
+  await expect(cellOf(page, 0, "owner")).toHaveClass(/active/);
+  await expect(editor(page)).toHaveCount(0);
 
-  await cellOf(page, 1, "owner").click();
+  await cellOf(page, 1, "owner").dblclick();
   await page.keyboard.type("Zed");
   await page.keyboard.press("Escape");
   expect(await sets(page)).toHaveLength(1);
   await expect(cellOf(page, 1, "owner")).toHaveText("Ana");
+  await expect(cellOf(page, 1, "owner")).toHaveClass(/active/);
 
-  // Tab: kept, and the date beside it is edited next.
-  await cellOf(page, 2, "owner").click();
+  // Tab: kept, and the date beside it selected.
+  await cellOf(page, 2, "owner").dblclick();
   await page.keyboard.type("Cy");
   await page.keyboard.press("Tab");
   expect((await sets(page)).at(-1)).toEqual({ type: "set", rel: "Tasks/Task 03.md", key: "owner", value: "Cy" });
-  await expect(cellOf(page, 2, "due").locator("input")).toBeFocused();
+  await expect(cellOf(page, 2, "due")).toHaveClass(/active/);
   // Tab from a row's last cell: the next row's title.
   await page.keyboard.press("Tab");
-  await expect(cellOf(page, 3, "name").locator("input")).toBeFocused();
+  await expect(cellOf(page, 3, "name")).toHaveClass(/active/);
   // Shift+Tab: back to the row before's last cell.
   await page.keyboard.press("Shift+Tab");
-  await expect(cellOf(page, 2, "due").locator("input")).toBeFocused();
-  // Shift+Tab onto a select: it gets the focus, its menu waits for Enter.
-  await page.keyboard.press("Shift+Tab");
-  await page.keyboard.press("Shift+Tab");
-  await expect(cellOf(page, 2, "status")).toBeFocused();
+  await expect(cellOf(page, 2, "due")).toHaveClass(/active/);
   expect(await sets(page)).toHaveLength(2);
 });
 
-test("a date cell's month opens below the cell, not over it, in a short block", async ({ page }) => {
+test("a date cell's month opens below the cell in a short block, the block growing to hold it", async ({ page }) => {
   await table(page, 3);
   // The block is as tall as its rows: the page would be cut at its foot.
-  await page.setViewportSize({ width: 900, height: await page.evaluate(() => document.documentElement.scrollHeight) });
+  const tall = await page.evaluate(() => Math.ceil(document.body.getBoundingClientRect().bottom));
+  await page.setViewportSize({ width: 900, height: tall });
   const due = cellOf(page, 2, "due");
-  await due.click();
+  await due.dblclick();
   const pop = page.locator(".date-pop");
   await expect(pop).toBeVisible();
   const cell = (await due.boundingBox())!;
   const month = (await pop.boundingBox())!;
   expect(month.y).toBeGreaterThanOrEqual(cell.y + cell.height);
   await expect(due).toHaveClass(/editing/);
+  // Room under the page for it: Textus makes the block that much taller.
+  const grown = await page.evaluate(() => document.body.getBoundingClientRect().bottom);
+  expect(grown).toBeGreaterThanOrEqual(month.y + month.height - 1);
+  await page.keyboard.press("Escape");
+  await expect(page.locator(".float-room")).toHaveCount(0);
 });
 
-test("a date cell's month goes above only where the page can't grow and there's room there", async ({ page }) => {
+test("a date cell's month is never cut by the table's scroller: above the cell where there's no room below", async ({ page }) => {
   await table(page, 30, { inTab: true });
   await page.setViewportSize({ width: 900, height: 600 });
   const due = cellOf(page, 18, "due");
   await due.scrollIntoViewIfNeeded();
-  const box = (await due.boundingBox())!;
-  await page.evaluate((y) => document.getElementById("body")!.scrollBy(0, y - 560), box.y);
-  await due.click();
+  const at = (await due.boundingBox())!;
+  await page.evaluate((y) => document.getElementById("body")!.scrollBy(0, y - 560), at.y);
+  await due.dblclick();
   const cell = (await due.boundingBox())!;
   const month = (await page.locator(".date-pop").boundingBox())!;
   expect(month.y + month.height).toBeLessThanOrEqual(cell.y);
+  expect(month.y).toBeGreaterThanOrEqual(0);
+  // In sight whole: on the page itself, not in the scroller that cuts.
+  expect(await page.locator(".date-pop").evaluate((p) => p.parentElement === document.body && getComputedStyle(p).position)).toBe("fixed");
+  // The rows scrolled, it goes with its cell.
+  await page.evaluate(() => document.getElementById("body")!.scrollBy(0, -40));
+  const now = (await due.boundingBox())!;
+  expect(now.y - cell.y).toBeCloseTo(40, 0);
+  await expect.poll(async () => Math.round((await page.locator(".date-pop").boundingBox())!.y - month.y)).toBe(40);
 });
 
-test("a long table in a document shows its first 10 rows and Show N more, which shows the rest", async ({ page }) => {
+test("a block held to Textus's height: the month near its foot goes above, whole", async ({ page }) => {
+  await table(page, 40);
+  await page.evaluate(() => document.documentElement.style.setProperty("--block-max-height", "420px"));
+  await page.setViewportSize({ width: 900, height: 420 });
+  await page.evaluate(() => document.getElementById("body")!.scrollTo(0, 400));
+  const due = cellOf(page, 18, "due");
+  const at = (await due.boundingBox())!;
+  await page.evaluate((y) => document.getElementById("body")!.scrollBy(0, y - 380), at.y);
+  await due.dblclick();
+  const month = (await page.locator(".date-pop").boundingBox())!;
+  const cell = (await due.boundingBox())!;
+  expect(month.y).toBeGreaterThanOrEqual(0);
+  expect(month.y + month.height).toBeLessThanOrEqual(cell.y);
+});
+
+test("where the month goes: below, above, the page grown, or the side with more room", async ({ page }) => {
+  await table(page, 3);
+  const side = (room: object) => page.evaluate((r) => (window as any).databaseDateSide(r), room);
+  expect(await side({ below: 300, above: 0, tall: 200, grows: false })).toBe("below");
+  expect(await side({ below: 10, above: 300, tall: 200, grows: true })).toBe("above");
+  expect(await side({ below: 10, above: 50, tall: 200, grows: true })).toBe("grow");
+  expect(await side({ below: 50, above: 120, tall: 200, grows: false })).toBe("above");
+  expect(await side({ below: 120, above: 50, tall: 200, grows: false })).toBe("below");
+});
+
+test("a long table in a document shows every row; one with a limit shows that many, and the rest by Show N more", async ({ page }) => {
   await table(page, 64);
+  await expect(page.locator(".tx-table tbody tr[data-rel]")).toHaveCount(64);
+  await expect(page.locator(".show-more")).toHaveCount(0);
+  await receive(page, data(64, { limit: 10 }));
   await expect(page.locator(".tx-table tbody tr[data-rel]")).toHaveCount(10);
   const more = page.locator(".show-more");
   await expect(more).toHaveText("Show 54 more");
   await more.click();
   await expect(page.locator(".tx-table tbody tr[data-rel]")).toHaveCount(64);
   await expect(page.locator(".show-more")).toHaveCount(0);
+});
+
+/** The next menu's choice, and what the last one offered. */
+const answer = (page: Page, value: string | null) =>
+  page.evaluate((v) => ((window as any).acquireTextusApi().menu = async (items: any[]) => (((window as any).__menu = items), v)), value);
+const atMost = (page: Page) =>
+  page.evaluate(() => {
+    const item = (window as any).__menu.find((i: any) => i.label === "Show at Most");
+    return item && item.items.filter((i: any) => i.value).map((i: any) => i.label + (i.checked ? " *" : ""));
+  });
+const limits = async (page: Page) => (await sent(page)).filter((m: any) => m.type === "spec");
+const withLimit = (limit: number | null, view = "table") => {
+  const d = data(64, { limit });
+  return { ...d, data: { ...d.data, views: [{ index: 0, name: "Table", view, limit }] } };
+};
+
+test("a view's menu sets how many rows it shows at most, its limit, or takes it away", async ({ page }) => {
+  await table(page, 64);
+  await receive(page, withLimit(null));
+  await answer(page, "limit:25");
+  const tab = page.locator('#views [role="tab"]').first();
+  await tab.click({ button: "right" });
+  expect(await atMost(page)).toEqual(["Show all *", "10", "25", "50", "100"]);
+  expect(await limits(page)).toEqual([{ type: "spec", spec: { limit: 25 }, index: 0 }]);
+  // One written by hand is offered too.
+  await receive(page, withLimit(20));
+  await answer(page, "limit:0");
+  await tab.click({ button: "right" });
+  expect(await atMost(page)).toEqual(["Show all", "10", "20 *", "25", "50", "100"]);
+  expect((await limits(page)).at(-1)).toEqual({ type: "spec", spec: { limit: null }, index: 0 });
+  // A calendar shows days, not a list.
+  await receive(page, withLimit(null, "calendar"));
+  await tab.click({ button: "right" });
+  expect(await atMost(page)).toBeUndefined();
+});
+
+test("in a narrow block the views' menu has the limit too; a tab, which scrolls past it, doesn't", async ({ page }) => {
+  await table(page, 64);
+  await receive(page, withLimit(null));
+  await answer(page, "limit:10");
+  await page.evaluate(() => document.getElementById("view-pick")!.click());
+  await expect.poll(async () => (await limits(page)).length).toBe(1);
+  expect(await limits(page)).toEqual([{ type: "spec", spec: { limit: 10 }, index: 0 }]);
+  await table(page, 64, { inTab: true });
+  await receive(page, withLimit(null));
+  await answer(page, null);
+  await page.locator('#views [role="tab"]').first().click({ button: "right" });
+  expect(await atMost(page)).toBeUndefined();
+});
+
+test("another view renamed: its tab says so at once, the rows the same", async ({ page }) => {
+  await table(page, 5);
+  const views = (name: string) => {
+    const d = data(5);
+    return { ...d, data: { ...d.data, views: [{ index: 0, name: "Table", view: "table" }, { index: 1, name, view: "board" }] } };
+  };
+  await receive(page, views("Board"));
+  await receive(page, views("Plan"));
+  await expect(page.locator('#views [role="tab"]').nth(1)).toHaveText("Plan");
+});
+
+test("a limit set after Show N more was pressed is kept to", async ({ page }) => {
+  await table(page, 64, {}, { limit: 25 });
+  await page.locator(".show-more").click();
+  await expect(page.locator(".tx-table tbody tr[data-rel]")).toHaveCount(64);
+  await receive(page, data(64, { limit: 10 }));
+  await expect(page.locator(".tx-table tbody tr[data-rel]")).toHaveCount(10);
 });
 
 test("a view's limit is how many it shows first", async ({ page }) => {
@@ -151,6 +201,67 @@ test("a .base file's tab still shows rows as they are scrolled to, no button", a
   // 25 at first, and 25 more each time the end comes in sight.
   expect((await page.locator(".tx-table tbody tr[data-rel]").count()) % 25).toBe(0);
   await expect(page.locator(".show-more")).toHaveCount(0);
+});
+
+/** `n` rows in a block held to Textus's height, the first column widened. */
+async function long(page: Page, n: number, spec = {}) {
+  await page.setViewportSize({ width: 900, height: 700 });
+  await table(page, 3);
+  await page.evaluate(() => document.documentElement.style.setProperty("--block-max-height", "560px"));
+  await receive(page, data(n, { widths: { owner: 320 }, ...spec }));
+}
+const drawnRows = (page: Page) => page.locator(".tx-table tbody tr[data-rel]").count();
+const toEnd = (page: Page) => page.evaluate(() => document.getElementById("body")!.scrollTo(0, 1e6));
+
+test("a very long table in a document draws its rows as they are scrolled to, all of them, those drawn left as they are", async ({ page }) => {
+  await long(page, 400);
+  expect(await drawnRows(page)).toBe(50);
+  await expect(page.locator(".show-more")).toHaveCount(0);
+  await cellOf(page, 2, "owner").click();
+  await page.evaluate(() => ((window as any).__first = document.querySelector(".tx-table tbody tr[data-rel]")));
+  await expect.poll(async () => (await toEnd(page), drawnRows(page))).toBe(400);
+  const rels = await page.locator(".tx-table tbody tr[data-rel]").evaluateAll((all) => all.map((r) => (r as HTMLElement).dataset.rel));
+  expect(rels).toEqual(data(400).data.rows.map((r) => r.rel));
+  expect(await page.evaluate(() => (window as any).__first.isConnected)).toBe(true);
+  await expect(cellOf(page, 2, "owner")).toHaveClass(/active/);
+  // The rows that came are as the others: the column's width, New after them.
+  expect(await cellOf(page, 399, "owner").evaluate((td) => td.style.width)).toBe("320px");
+  expect(await page.locator(".tx-table tbody tr:not([data-rel])").evaluateAll((all) => all.map((r) => r.className))).toEqual(["new-row"]);
+});
+
+test("the end near while a cell is typed in: the next rows come once it is done", async ({ page }) => {
+  await long(page, 400);
+  // The end 300 px under what shows, then 150: near enough for the next rows
+  // (240), the cell edited still in sight.
+  const endAt = (px: number) =>
+    page.evaluate(async (px) => {
+      const body = document.getElementById("body")!;
+      body.scrollTop += document.querySelector(".more")!.getBoundingClientRect().top - body.getBoundingClientRect().bottom - px;
+      await new Promise((r) => setTimeout(r, 100));
+    }, px);
+  await endAt(300);
+  expect(await drawnRows(page)).toBe(50);
+  await cellOf(page, 36, "owner").dblclick();
+  await endAt(150);
+  await expect(editor(page)).toBeFocused();
+  expect(await drawnRows(page)).toBe(50);
+  await page.keyboard.press("Escape");
+  await expect.poll(() => drawnRows(page)).toBeGreaterThan(50);
+});
+
+test("another layout of the view starts from its first rows, however far the table was scrolled", async ({ page }) => {
+  await long(page, 400);
+  await expect.poll(async () => (await toEnd(page), drawnRows(page))).toBe(400);
+  await receive(page, data(400, { view: "list" }));
+  expect(await page.locator(".rows-list li").count()).toBeLessThanOrEqual(125);
+});
+
+test("Show N more past a limit goes on as the rows are scrolled to", async ({ page }) => {
+  await long(page, 400, { limit: 10 });
+  expect(await drawnRows(page)).toBe(10);
+  await page.locator(".show-more").click();
+  expect(await drawnRows(page)).toBe(50);
+  await expect.poll(async () => (await toEnd(page), drawnRows(page))).toBe(400);
 });
 
 test("a table tells Textus how wide its columns are, and again as a column widens", async ({ page }) => {
@@ -283,7 +394,7 @@ test("the width a table asks for is its columns', whatever the frame's width", a
 
 test("a wide table's foot, New and Show N more, stays at the left as the columns scroll by", async ({ page }) => {
   await page.setViewportSize({ width: 600, height: 500 });
-  await table(page, 30);
+  await table(page, 30, {}, { limit: 10 });
   const x = (selector: string) => page.locator(selector).first().evaluate((n) => n.getBoundingClientRect().x);
   const more = await x(".show-more");
   const add = await x(".tx-table tr.new-row .new");
@@ -295,7 +406,6 @@ test("a wide table's foot, New and Show N more, stays at the left as the columns
 test("a block held to Textus's height scrolls its rows under the bar and the table's head", async ({ page }) => {
   await page.setViewportSize({ width: 900, height: 700 });
   await table(page, 64);
-  await page.locator(".show-more").click();
   await page.evaluate(() => document.documentElement.style.setProperty("--block-max-height", "400px"));
   const tall = await page.evaluate(() => document.body.getBoundingClientRect().height);
   expect(tall).toBeLessThanOrEqual(400);

@@ -31,6 +31,7 @@ Alles geschieht auf Ihrem Gerät: Das Plugin liest und schreibt nur Dateien im g
 
 ## Änderungen
 
+- **0.7.15** - Shares the database's base reader: a view's frozen columns are kept.
 - **0.7.14** - Its icon is Notion's own logo.
 - **0.7.13** - A simpler icon, drawn in the text colour.
 - **0.7.12** - Its page is in every language Textus speaks. In Chinese, a database is 数据库, and 知识库 is only the Wiki plugin's name. Every language calls the Wiki plugin by its current name.

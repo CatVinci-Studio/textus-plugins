@@ -4,7 +4,7 @@
 // view go to those notes' front matter, or to the base's own views; New
 // makes a note. Also Textus AI's tools for databases.
 
-/* global database, dataview, folderPaths, activatePages, linkStyle, pages, lastDrawn */
+/* global database, dataview, folderPaths, activatePages, linkStyle, pages, lastDrawn, writeCells, snapshot, pluginViews, madeRows */
 const t = (key, ...args) => textus.l10n.t(key, ...args);
 
 let root = null;
@@ -15,115 +15,26 @@ const join = folderPaths.abs;
 const relOf = (path) => folderPaths.rel(root, path);
 const empty = (v) => v === null || v === undefined || v === "" || (Array.isArray(v) && !v.length);
 
-/** Front matter values as the page can show them: dates as their day. */
-function plain(value) {
-  if (value instanceof Date) return value.toISOString().slice(0, 10);
-  if (Array.isArray(value)) return value.map(plain);
-  return value;
-}
-
-// Obsidian's property types (its types.json), read when the folder is a
-// vault. Textus keeps plugins out of .obsidian, so a type set here is kept in
-// the base itself.
-async function obsidianTypes() {
-  const parsed = await textus.files.appSettings("obsidian", "types.json").catch(() => null);
-  return parsed && parsed.types && typeof parsed.types === "object" ? parsed.types : {};
-}
-
-/** The views other plugins draw a database with (a timeline...), on a
- *  Textus that has them. */
-function pluginViews() {
-  const views = textus.views;
-  return views && views.databaseViews ? views.databaseViews().catch(() => []) : Promise.resolve([]);
-}
-
-/** View `id` of another plugin drawn for `shown`: its HTML, or null when
- *  that plugin isn't on (or failed, said in `problem`). */
-async function pluginView(id, data) {
-  const views = await pluginViews();
-  const view = views.find((v) => v.id === id);
-  if (!view) return { id, html: null, missing: true };
-  try {
-    return { id, label: view.label, html: await textus.views.renderDatabaseView(id, data) };
-  } catch (err) {
-    return { id, label: view.label, html: null, problem: String((err && err.message) || err) };
-  }
-}
-
-/** What a base's page draws: view `index` of `target`'s base. */
-async function snapshot(target, index) {
-  root = await textus.files.root();
-  const parsed = database.parseBase(target.source());
-  if (parsed.error) return { error: t("notBase"), detail: parsed.error };
-  if (!root) return { missing: true };
-  const base = parsed.base;
-  const i = Math.min(Math.max(0, index | 0), base.views.length - 1);
-  const spec = database.viewSpec(base, i);
-  const self = relOf(target.path);
-  const { rows: chosen, skipped } = database.rowsOf(base, await textus.metadata.all(), self);
-  const rows = chosen.map((r) => ({
-    rel: r.rel,
-    name: r.name,
-    file: r.file,
-    props: Object.fromEntries(Object.entries(r.props).map(([k, v]) => [k, plain(v)])),
-  }));
-  const types = database.typesOf(rows, await obsidianTypes(), spec.kinds);
-  const shown = database.viewRows(rows, spec, self, database.formulasOf(base));
-  const keys = [...new Set([...Object.keys(types), ...(spec.columns || [])])].filter((k) => k !== "icon" && k !== "cover" && k !== "name");
-  const options = {};
-  for (const k of keys) if (types[k] === "select" || types[k] === "tags") options[k] = database.options(rows, k);
-  const group = database.groupKey(spec, rows, types);
-  const columns = database.columnsOf(spec, rows).filter((k) => k !== "name");
-  const date = database.dateKey(spec, types);
-  const plugin = spec.view.includes("#")
-    ? await pluginView(spec.view, {
-        rows: shown.map((r) => ({ path: r.rel, name: r.name, props: r.props })),
-        columns,
-        types,
-        group: group || undefined,
-        date: date || undefined,
-      })
-    : null;
-  return {
-    spec,
-    index: i,
-    views: spec.views,
-    folder: database.folderOf(base, self),
-    rows: shown.map((r) => ({ rel: r.rel, name: r.name, props: r.props })),
-    columns,
-    keys,
-    types,
-    options,
-    group,
-    groups: database.groups(shown, group, spec.groupOrder).map((g) => ({ value: g.value, rels: g.rows.map((r) => r.rel) })),
-    date,
-    // Other plugins' views, for the view menus; the one in front drawn.
-    pluginViews: (await pluginViews()).map((v) => ({ id: v.id, label: v.label })),
-    plugin,
-    end: spec.end || Object.keys(types).find((k) => types[k] === "date" && /end|until|due/i.test(k)) || null,
-    skipped: skipped.concat(spec.filters.filter((f) => f.raw !== undefined).map((f) => f.raw)),
-  };
-}
-
 /** A new note in `folder`, its front matter `props`; its title typed in
- *  the view, or asked for. */
-async function addRow(folder, props, typed) {
+ *  the view, or asked for. `made` (made-host.js) keeps it in sight there. */
+async function addRow(made, folder, props, typed) {
   const title = typed || (await textus.ui.input({ prompt: t("newTitle") }));
   if (!title || !title.trim()) return;
   const file = join(root, (folder ? folder + "/" : "") + pages.fileName(title) + ".md");
   if (await textus.files.stat(file)) return textus.ui.message(t("exists", title.trim()));
   if (folder) await textus.files.createFolder(join(root, folder)).catch(() => {});
-  await textus.files.create(file, "# " + title.trim() + "\n");
+  made.add(relOf(file));
+  try {
+    await textus.files.create(file, "# " + title.trim() + "\n");
+  } catch (err) {
+    made.drop(relOf(file));
+    throw err;
+  }
   const set = Object.fromEntries(Object.entries(props || {}).filter(([, v]) => !empty(v)));
   if (Object.keys(set).length) await textus.files.frontmatter.update(file, (fm) => Object.assign(fm, set));
 }
 
-async function setProp(rel, key, value) {
-  await textus.files.frontmatter.update(join(root, rel), (fm) => {
-    if (empty(value)) delete fm[key];
-    else fm[key] = value;
-  });
-}
+const setProp = (rel, key, value) => writeCells(textus.files, join, root, [{ rel, key, value }]);
 
 /** Every note the base chooses, view filters aside. */
 async function rowsOfBase(target) {
@@ -185,16 +96,17 @@ function draw(target, webview, context) {
     // What the page last drew: a file event that changes none of it (a
     // save anywhere in the folder) draws nothing again.
     let last = null;
+    const made = madeRows();
     const send = async (fresh) => {
       const mine = ++sent;
-      const data = await snapshot(target, index).catch((err) => ({ error: String((err && err.message) || err) }));
+      const data = await snapshot(target, index, made).catch((err) => ({ error: String((err && err.message) || err) }));
       if (mine !== sent) return;
       const text = JSON.stringify(data);
       if (fresh !== true && text === last) return;
       const changed = text !== last;
       last = text;
       webview.postMessage({ type: "data", data });
-      if (changed && !data.error && !data.missing) void drawn.write(index, data);
+      if (changed && !data.error && !data.missing) void drawn.write(index, { ...data, made: [] });
     };
     // Each reader's view, on this device only: not in the file.
     const store = context.storage.global;
@@ -209,7 +121,8 @@ function draw(target, webview, context) {
       return send();
     };
     live.add(send);
-    webview.onDidDispose(() => live.delete(send));
+    const renames = textus.files.onDidRename((c) => root && made.moved(relOf(c.from), relOf(c.to)));
+    webview.onDidDispose(() => (live.delete(send), renames.dispose()));
     target.onDidChange(() => send());
     webview.onDidReceiveMessage(async (m) => {
       if (!m) return;
@@ -217,6 +130,7 @@ function draw(target, webview, context) {
       const set = (spec, at = index) => changeBase(target, (base) => database.setView(base, Math.min(at, base.views.length - 1), spec));
       switch (m.type) {
         case "ready": {
+          made.clear();
           const kept = await remembered();
           index = typeof kept.index === "number" ? kept.index : m.index | 0;
           webview.postMessage({ type: "selected", index });
@@ -229,20 +143,25 @@ function draw(target, webview, context) {
           index = m.index | 0;
           void remember({ index });
           return send();
+        // Every row asked for: those just made go to their own places.
+        case "showAll":
+          made.clear();
+          return send();
         // A row opens in a tab, as a file does.
         case "open":
           return textus.layout.open(join(root, m.rel));
         // Sent again even when it reads the same ("05" saved as 5): the
         // page waits for it to redraw the cell it edited.
         case "set":
+        case "setMany":
           try {
-            await setProp(m.rel, m.key, m.value);
+            await writeCells(textus.files, join, root, m.type === "set" ? [m] : m.cells);
           } finally {
             await send(true);
           }
           return;
         case "add":
-          return addRow(m.folder, m.props, m.title);
+          return addRow(made, m.folder, m.props, m.title);
         case "view":
           return set({ view: m.view }, m.index ?? index);
         // The view in front moves only once the base is written.
@@ -300,7 +219,7 @@ function draw(target, webview, context) {
             spec.kinds = spec.types;
             delete spec.types;
           }
-          return set(spec);
+          return set(spec, m.index ?? index);
         }
         case "renameProp":
           return renameProp(target, m.from, m.to);

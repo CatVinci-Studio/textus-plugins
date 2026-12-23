@@ -128,3 +128,53 @@ it("shows the rows it last drew at once, while a slow drive's notes are read aga
   await new Promise((r) => setTimeout(r, 20));
   expect(other.filter((m) => m.type === "data")).toEqual([]);
 });
+
+it("writes a paste's or an undo's cells a note at a time, and sends the rows back once", async () => {
+  let render: (block: Any, webview: Any) => Promise<void> = async () => {};
+  const notes: Record<string, Any> = { "/root/a.md": { n: 1, s: "x" }, "/root/b.md": { n: 2 } };
+  const writes: string[] = [];
+  loadPlugin("catvinci.database", {
+    plugin: { readText: async () => "<html></html>" },
+    files: {
+      root: async () => "/root",
+      frontmatter: {
+        update: async (path: string, change: (fm: Any) => void) => {
+          writes.push(path);
+          change(notes[path]);
+        },
+      },
+    },
+    views: {
+      registerCodeBlock: (_lang: string, p: Any) => ((render = p.render), { dispose() {} }),
+    },
+  });
+  const posted: Any[] = [];
+  let receive: (m: Any) => Promise<void> = async () => {};
+  await render(
+    { path: "/root/Note.md", block: 0, source: "views:\n  - type: table\n", setSource: async () => {}, onDidChange: () => {} },
+    { html: "", postMessage: (m: Any) => posted.push(m), onDidDispose: () => {}, onDidReceiveMessage: (f: Any) => (receive = f) },
+  );
+  await receive({ type: "ready", index: 0 });
+  const data = () => posted.filter((m) => m.type === "data").length;
+  await vi.waitFor(() => expect(data()).toBe(1));
+  await receive({
+    type: "setMany",
+    cells: [
+      { rel: "a.md", key: "n", value: 5 },
+      { rel: "b.md", key: "n", value: 6 },
+      { rel: "a.md", key: "s", value: null },
+    ],
+  });
+  expect(writes).toEqual(["/root/a.md", "/root/b.md"]);
+  expect(notes).toEqual({ "/root/a.md": { n: 5 }, "/root/b.md": { n: 6 } });
+  await vi.waitFor(() => expect(data()).toBe(2));
+  await new Promise((r) => setTimeout(r, 20));
+  expect(data()).toBe(2);
+});
+
+it("0.12.0 asks for Textus 1.5.1, so 1.5.0 keeps the version before", async () => {
+  const { readFileSync } = await import("node:fs");
+  const manifest = JSON.parse(readFileSync(new URL("../plugins/catvinci.database/textus-plugin.json", import.meta.url), "utf8"));
+  // Compared as the app does (app/src-tauri/crates/plugins/src/catalog/fitting.rs runs_on).
+  expect(manifest.engines.textus).toBe(">=1.5.1");
+});
