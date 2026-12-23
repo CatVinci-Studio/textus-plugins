@@ -1,7 +1,7 @@
 {
   "id": "catvinci.excalidraw",
   "name": "%name%",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "publisher": "catvinci",
   "author": "CatVinci Studio",
   "description": "%description%",
@@ -63,7 +63,8 @@
       "drawingName": "Name of the drawing",
       "drawing": "Drawing",
       "needsFolder": "Open a folder first.",
-      "failed": "This drawing can't be read: {0}"
+      "failed": "This drawing can't be read: {0}",
+      "broken": "Excalidraw couldn't start: {0}"
     },
     "zh": {
       "name": "Excalidraw",
@@ -72,7 +73,8 @@
       "drawingName": "绘图名称",
       "drawing": "绘图",
       "needsFolder": "请先打开一个文件夹。",
-      "failed": "无法读取这个绘图：{0}"
+      "failed": "无法读取这个绘图：{0}",
+      "broken": "Excalidraw 无法启动：{0}"
     },
     "zh-Hant": {
       "name": "Excalidraw",
@@ -81,7 +83,8 @@
       "drawingName": "繪圖名稱",
       "drawing": "繪圖",
       "needsFolder": "請先開啟一個資料夾。",
-      "failed": "無法讀取這個繪圖：{0}"
+      "failed": "無法讀取這個繪圖：{0}",
+      "broken": "Excalidraw 無法啟動：{0}"
     },
     "ja": {
       "name": "Excalidraw",
@@ -90,7 +93,8 @@
       "drawingName": "図の名前",
       "drawing": "図",
       "needsFolder": "先にフォルダーを開いてください。",
-      "failed": "この図を読み込めません：{0}"
+      "failed": "この図を読み込めません：{0}",
+      "broken": "Excalidraw を起動できません：{0}"
     },
     "ko": {
       "name": "Excalidraw",
@@ -99,7 +103,8 @@
       "drawingName": "그림 이름",
       "drawing": "그림",
       "needsFolder": "먼저 폴더를 여세요.",
-      "failed": "이 그림을 읽을 수 없습니다: {0}"
+      "failed": "이 그림을 읽을 수 없습니다: {0}",
+      "broken": "Excalidraw를 시작할 수 없습니다: {0}"
     },
     "es": {
       "name": "Excalidraw",
@@ -108,7 +113,8 @@
       "drawingName": "Nombre del dibujo",
       "drawing": "Dibujo",
       "needsFolder": "Abre primero una carpeta.",
-      "failed": "No se puede leer este dibujo: {0}"
+      "failed": "No se puede leer este dibujo: {0}",
+      "broken": "Excalidraw no ha podido iniciarse: {0}"
     },
     "fr": {
       "name": "Excalidraw",
@@ -117,7 +123,8 @@
       "drawingName": "Nom du dessin",
       "drawing": "Dessin",
       "needsFolder": "Ouvrez d’abord un dossier.",
-      "failed": "Impossible de lire ce dessin : {0}"
+      "failed": "Impossible de lire ce dessin : {0}",
+      "broken": "Impossible de démarrer Excalidraw : {0}"
     },
     "de": {
       "name": "Excalidraw",
@@ -126,7 +133,8 @@
       "drawingName": "Name der Zeichnung",
       "drawing": "Zeichnung",
       "needsFolder": "Öffne zuerst einen Ordner.",
-      "failed": "Diese Zeichnung lässt sich nicht lesen: {0}"
+      "failed": "Diese Zeichnung lässt sich nicht lesen: {0}",
+      "broken": "Excalidraw konnte nicht starten: {0}"
     },
     "ru": {
       "name": "Excalidraw",
@@ -135,7 +143,8 @@
       "drawingName": "Название рисунка",
       "drawing": "Рисунок",
       "needsFolder": "Сначала откройте папку.",
-      "failed": "Не удаётся прочитать этот рисунок: {0}"
+      "failed": "Не удаётся прочитать этот рисунок: {0}",
+      "broken": "Не удалось запустить Excalidraw: {0}"
     },
     "pt": {
       "name": "Excalidraw",
@@ -144,7 +153,8 @@
       "drawingName": "Nome do desenho",
       "drawing": "Desenho",
       "needsFolder": "Abra uma pasta primeiro.",
-      "failed": "Não foi possível ler este desenho: {0}"
+      "failed": "Não foi possível ler este desenho: {0}",
+      "broken": "Não foi possível iniciar o Excalidraw: {0}"
     }
   }
 }

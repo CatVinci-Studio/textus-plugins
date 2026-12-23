@@ -62,9 +62,10 @@ describe("a Kanban board closed within its save delay", () => {
 function drawing() {
   const p = page();
   let props: Any = null;
-  const kit = {
+  const kit: Any = {
     css: "",
-    React: { createElement: (_type: unknown, given: Any) => given },
+    // Excalidraw's props; its guard (an error boundary) stands for what it holds.
+    React: { Component: class {}, createElement: (type: unknown, given: Any, child?: Any) => (type === kit.Excalidraw ? given : child) },
     createRoot: () => ({ render: (given: Any) => (props = given) }),
     Excalidraw: {},
     getSceneVersion: (els: Any[]) => els.reduce((n, e) => n + e.version, 0),
