@@ -31,10 +31,11 @@ window.databaseTable = function (page) {
     const rows = page.capped(data.rows).map((row, i) =>
       el("tr", { "data-rel": row.rel }, titleCell(row, i === 0), data.columns.map((key) => fill(el("td"), row, key)), el("td", { class: "plus" })));
     const span = String(data.columns.length + 2);
-    const more = page.moreMark(data.rows.length);
+    const more = page.moreMark(data.rows);
+    // New where the row it makes will be: after the last one shown.
     const tail = [
-      more && el("tr", { class: "more-row" }, el("td", { colspan: span }, more)),
       el("tr", { class: "new-row" }, el("td", { colspan: span }, newRowButton())),
+      more && el("tr", { class: "more-row" }, el("td", { colspan: span }, more)),
     ];
     const frame = el("div", { class: "tx-table-frame" }, el("table", { class: "tx-table" }, el("thead", null, head), el("tbody", null, rows, tail)));
     for (const [key, px] of Object.entries(widths)) page.sizeColumn(frame, key, px);
@@ -83,22 +84,29 @@ window.databaseTable = function (page) {
    *  same notes under the same view and rules (one may have the new path
    *  `renamed` gave it): a value changed here moves no row, as in Notion -
    *  the view's sort comes back as its rules change or it is opened again.
-   *  Otherwise `next` as it is, and null to say the order is let go. */
+   *  Rows just made (made.js) are placed after, wherever `next` has them.
+   *  Null to say the order is let go. */
   function inPlace(was, next, renamed) {
     const bare = (spec) => JSON.stringify(Object.assign({}, spec, { widths: null }));
     if (!was || !next || was.error || next.error || was.missing || next.missing || next.plugin || !next.spec || !was.spec) return null;
     if (next.spec.view !== "table" || was.folder !== next.folder || was.index !== next.index || bare(was.spec) !== bare(next.spec)) return null;
-    if (was.rows.length !== next.rows.length) return null;
-    const by = new Map(next.rows.map((r) => [r.rel, r]));
-    const lost = was.rows.filter((r) => !by.has(r.rel));
+    const own = (data) => {
+      const made = new Set((data.made || []).map((m) => m.rel));
+      return data.rows.filter((r) => !made.has(r.rel));
+    };
+    const before = own(was);
+    const after = own(next);
+    if (before.length !== after.length) return null;
+    const by = new Map(after.map((r) => [r.rel, r]));
+    const lost = before.filter((r) => !by.has(r.rel));
     let moved = null;
     if (lost.length) {
-      const known = new Set(was.rows.map((r) => r.rel));
-      const fresh = next.rows.filter((r) => !known.has(r.rel));
+      const known = new Set(before.map((r) => r.rel));
+      const fresh = after.filter((r) => !known.has(r.rel));
       if (lost.length !== 1 || fresh.length !== 1 || lost[0].rel !== renamed) return null;
       moved = fresh[0];
     }
-    return Object.assign({}, next, { rows: was.rows.map((r) => by.get(r.rel) || moved) });
+    return Object.assign({}, next, { rows: before.map((r) => by.get(r.rel) || moved).concat(next.rows.filter((r) => !after.includes(r))) });
   }
 
   /** Whether `next` draws as the table `was` does but for its values:
@@ -112,7 +120,7 @@ window.databaseTable = function (page) {
     if (next.spec.view !== "table" || was.spec.view !== "table") return false;
     const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
     if (!same(was.spec, next.spec) || !same(was.columns, next.columns) || !same(was.types, next.types) || was.index !== next.index) return false;
-    if (!same(was.group, next.group) || was.rows.length !== next.rows.length) return false;
+    if (!same(was.group, next.group) || (was.made || []).length !== (next.made || []).length || was.rows.length !== next.rows.length) return false;
     let moved = 0;
     for (let i = 0; i < was.rows.length; i++)
       if (was.rows[i].rel !== next.rows[i].rel && (was.rows[i].rel !== renamed || ++moved > 1)) return false;

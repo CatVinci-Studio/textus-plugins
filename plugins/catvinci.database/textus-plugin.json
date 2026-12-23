@@ -26,6 +26,8 @@
     "ai-tools.js",
     "drawn.js",
     "cells-host.js",
+    "made-host.js",
+    "snapshot-host.js",
     "host.js"
   ],
   "permissions": [

@@ -182,7 +182,7 @@
   const tables = databaseTable({
     api, el, icon, s, post, shown, label, typeOf, TYPE_ICONS, columnMenu, addColumnMenu, sizeColumn, resizer, moveColumn, isFrozen,
     capped: (list) => capped(list),
-    moreMark: (total) => moreMark(total),
+    moreMark: (list) => moreMark(list),
     editInline: edit.editInline,
     history,
     get data() {
@@ -235,16 +235,22 @@
   // In a document the first rows, then a button for the rest; in a tab the
   // rows as they are scrolled to. A view's limit is its first rows instead.
   const cap = () => (inTab() ? (data.spec.limit || PAGE) + more : all ? Infinity : data.spec.limit || FIRST);
-  const capped = (list) => list.slice(0, cap());
+  // Rows just made in the view are shown beside those (made.js).
+  const made = databaseMade();
+  const shownOf = (list) => cap() + made.count(list);
+  const capped = (list) => list.slice(0, shownOf(list));
   /** The end of a list cut short: in a document, "Show N more"; in a tab,
    *  scrolled into view, the next rows come. */
-  function moreMark(total) {
-    if (total <= cap()) return null;
+  function moreMark(list) {
+    const hidden = list.length - shownOf(list);
+    if (hidden <= 0) return null;
     if (!inTab())
       return el("button", { type: "button", class: "tx-button small show-more", onclick: () => {
         all = true;
         render();
-      } }, s("showMore").replace("{0}", String(total - cap())));
+        // Those just made go to their own places among them.
+        if (made.count(data.rows)) post({ type: "showAll" });
+      } }, s("showMore").replace("{0}", String(hidden)));
     const mark = el("div", { class: "more", "aria-hidden": "true" });
     nearEnd.observe(mark);
     return mark;
@@ -428,6 +434,7 @@
     const held = holding && tables.inPlace(drawn, m.data, renamed);
     holding = !!held;
     data = held || m.data;
+    data = made.arrange(data, data.spec ? cap() : 0);
     history.settle();
     if (editing) stale = true;
     else refresh();

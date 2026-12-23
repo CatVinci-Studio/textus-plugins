@@ -19,8 +19,8 @@ window.databaseViews = function (page) {
       const lane = el("div", { class: "tx-lane lane", "data-value": g.value },
         head,
         capped(g.rels).map((rel) => card(byRel.get(rel), key, g.value)),
-        moreMark(g.rels.length),
-        newButton(groupProps(key, g.value)));
+        newButton(groupProps(key, g.value)),
+        moreMark(g.rels));
       return lane;
     });
     const lanesBox = el("div", { class: "tx-board board" }, lanes);
@@ -138,7 +138,7 @@ window.databaseViews = function (page) {
           (cover || glyph) && el("div", { class: "cover", style: cover ? "background-image:url(" + JSON.stringify(cover) + ")" : null }, cover ? "" : glyph),
           el("div", { class: "text" }, pageLink(row),
             page.data.columns.filter((c) => c !== "cover" && row.props[c] !== undefined).slice(0, 3).map((c) => el("div", { class: "prop" }, shown(row.props[c], page.data.types[c], c)))));
-      })), moreMark(page.data.rows.length));
+      })), moreMark(page.data.rows));
   }
 
   // ----------------------------------------------------------------- list
@@ -147,7 +147,7 @@ window.databaseViews = function (page) {
       capped(page.data.rows).map((row) => el("li", { "data-rel": row.rel }, pageLink(row),
         page.data.columns.filter((c) => row.props[c] !== undefined && row.props[c] !== "").slice(0, 3)
           .map((c) => el("span", { class: "prop" }, shown(row.props[c], page.data.types[c], c)))))),
-      moreMark(page.data.rows.length));
+      moreMark(page.data.rows));
   }
 
   return { board, calendar, gallery, list, resetMonth: () => (month = null) };
