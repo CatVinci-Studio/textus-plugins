@@ -87,7 +87,6 @@ test("a date cell's month is never cut by the table's scroller: above the cell w
 
 test("a block held to Textus's height: the month near its foot goes above, whole", async ({ page }) => {
   await table(page, 40);
-  await page.locator(".show-more").click();
   await page.evaluate(() => document.documentElement.style.setProperty("--block-max-height", "420px"));
   await page.setViewportSize({ width: 900, height: 420 });
   await page.evaluate(() => document.getElementById("body")!.scrollTo(0, 400));
@@ -111,14 +110,84 @@ test("where the month goes: below, above, the page grown, or the side with more 
   expect(await side({ below: 120, above: 50, tall: 200, grows: false })).toBe("below");
 });
 
-test("a long table in a document shows its first 10 rows and Show N more, which shows the rest", async ({ page }) => {
+test("a long table in a document shows every row; one with a limit shows that many, and the rest by Show N more", async ({ page }) => {
   await table(page, 64);
+  await expect(page.locator(".tx-table tbody tr[data-rel]")).toHaveCount(64);
+  await expect(page.locator(".show-more")).toHaveCount(0);
+  await receive(page, data(64, { limit: 10 }));
   await expect(page.locator(".tx-table tbody tr[data-rel]")).toHaveCount(10);
   const more = page.locator(".show-more");
   await expect(more).toHaveText("Show 54 more");
   await more.click();
   await expect(page.locator(".tx-table tbody tr[data-rel]")).toHaveCount(64);
   await expect(page.locator(".show-more")).toHaveCount(0);
+});
+
+/** The next menu's choice, and what the last one offered. */
+const answer = (page: Page, value: string | null) =>
+  page.evaluate((v) => ((window as any).acquireTextusApi().menu = async (items: any[]) => (((window as any).__menu = items), v)), value);
+const atMost = (page: Page) =>
+  page.evaluate(() => {
+    const item = (window as any).__menu.find((i: any) => i.label === "Show at Most");
+    return item && item.items.filter((i: any) => i.value).map((i: any) => i.label + (i.checked ? " *" : ""));
+  });
+const limits = async (page: Page) => (await sent(page)).filter((m: any) => m.type === "spec");
+const withLimit = (limit: number | null, view = "table") => {
+  const d = data(64, { limit });
+  return { ...d, data: { ...d.data, views: [{ index: 0, name: "Table", view, limit }] } };
+};
+
+test("a view's menu sets how many rows it shows at most, its limit, or takes it away", async ({ page }) => {
+  await table(page, 64);
+  await receive(page, withLimit(null));
+  await answer(page, "limit:25");
+  const tab = page.locator('#views [role="tab"]').first();
+  await tab.click({ button: "right" });
+  expect(await atMost(page)).toEqual(["Show all *", "10", "25", "50", "100"]);
+  expect(await limits(page)).toEqual([{ type: "spec", spec: { limit: 25 }, index: 0 }]);
+  // One written by hand is offered too.
+  await receive(page, withLimit(20));
+  await answer(page, "limit:0");
+  await tab.click({ button: "right" });
+  expect(await atMost(page)).toEqual(["Show all", "10", "20 *", "25", "50", "100"]);
+  expect((await limits(page)).at(-1)).toEqual({ type: "spec", spec: { limit: null }, index: 0 });
+  // A calendar shows days, not a list.
+  await receive(page, withLimit(null, "calendar"));
+  await tab.click({ button: "right" });
+  expect(await atMost(page)).toBeUndefined();
+});
+
+test("in a narrow block the views' menu has the limit too; a tab, which scrolls past it, doesn't", async ({ page }) => {
+  await table(page, 64);
+  await receive(page, withLimit(null));
+  await answer(page, "limit:10");
+  await page.evaluate(() => document.getElementById("view-pick")!.click());
+  await expect.poll(async () => (await limits(page)).length).toBe(1);
+  expect(await limits(page)).toEqual([{ type: "spec", spec: { limit: 10 }, index: 0 }]);
+  await table(page, 64, { inTab: true });
+  await receive(page, withLimit(null));
+  await answer(page, null);
+  await page.locator('#views [role="tab"]').first().click({ button: "right" });
+  expect(await atMost(page)).toBeUndefined();
+});
+
+test("another view renamed: its tab says so at once, the rows the same", async ({ page }) => {
+  await table(page, 5);
+  const views = (name: string) => {
+    const d = data(5);
+    return { ...d, data: { ...d.data, views: [{ index: 0, name: "Table", view: "table" }, { index: 1, name, view: "board" }] } };
+  };
+  await receive(page, views("Board"));
+  await receive(page, views("Plan"));
+  await expect(page.locator('#views [role="tab"]').nth(1)).toHaveText("Plan");
+});
+
+test("a limit set after Show N more was pressed is kept to", async ({ page }) => {
+  await table(page, 64, {}, { limit: 25 });
+  await page.locator(".show-more").click();
+  await expect(page.locator(".tx-table tbody tr[data-rel]")).toHaveCount(64);
+  await receive(page, data(64, { limit: 10 }));
+  await expect(page.locator(".tx-table tbody tr[data-rel]")).toHaveCount(10);
 });
 
 test("a view's limit is how many it shows first", async ({ page }) => {
@@ -264,7 +333,7 @@ test("the width a table asks for is its columns', whatever the frame's width", a
 
 test("a wide table's foot, New and Show N more, stays at the left as the columns scroll by", async ({ page }) => {
   await page.setViewportSize({ width: 600, height: 500 });
-  await table(page, 30);
+  await table(page, 30, {}, { limit: 10 });
   const x = (selector: string) => page.locator(selector).first().evaluate((n) => n.getBoundingClientRect().x);
   const more = await x(".show-more");
   const add = await x(".tx-table tr.new-row .new");
@@ -276,7 +345,6 @@ test("a wide table's foot, New and Show N more, stays at the left as the columns
 test("a block held to Textus's height scrolls its rows under the bar and the table's head", async ({ page }) => {
   await page.setViewportSize({ width: 900, height: 700 });
   await table(page, 64);
-  await page.locator(".show-more").click();
   await page.evaluate(() => document.documentElement.style.setProperty("--block-max-height", "400px"));
   const tall = await page.evaluate(() => document.body.getBoundingClientRect().height);
   expect(tall).toBeLessThanOrEqual(400);

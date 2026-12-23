@@ -119,6 +119,8 @@ window.databaseTable = function (page) {
     if (!was || !next || was.error || next.error || was.missing || next.missing || next.plugin || was.plugin) return false;
     if (next.spec.view !== "table" || was.spec.view !== "table") return false;
     const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+    // The bar's tabs too: another view renamed, or its limit set.
+    if (!same(was.views, next.views)) return false;
     if (!same(was.spec, next.spec) || !same(was.columns, next.columns) || !same(was.types, next.types) || was.index !== next.index) return false;
     if (!same(was.group, next.group) || (was.made || []).length !== (next.made || []).length || was.rows.length !== next.rows.length) return false;
     let moved = 0;

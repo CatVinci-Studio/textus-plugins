@@ -11,9 +11,9 @@ test.afterEach(() => expect(errors).toEqual([]));
 
 const NEW = "Tasks/New.md";
 type Made = { id: number; rel: string }[];
-/** 51 rows sorted by due, latest first; `added` have none, so come last. */
+/** 51 rows, 10 shown (the view's limit), sorted by due, latest first; `added` have none, so come last. */
 const sorted = (added: string[], made: Made, spec: Record<string, unknown> = {}) => {
-  const d = data(51, { sort: [{ key: "due", desc: true }], ...spec });
+  const d = data(51, { sort: [{ key: "due", desc: true }], limit: 10, ...spec });
   const props = { status: "Doing", owner: "", due: "" };
   d.data.rows.push(...added.map((rel) => ({ rel, name: rel.slice(6, -3), props: { ...props } })));
   d.data.group = "status" as never;
@@ -90,7 +90,7 @@ test("Show more shows every row and asks for those just made in their own places
 test("in a tab it stays where it was made as more rows come by scrolling", async ({ page }) => {
   await page.setViewportSize({ width: 900, height: 400 });
   await table(page, 51, { inTab: true });
-  await receive(page, sorted([NEW], [{ id: 1, rel: NEW }]));
+  await receive(page, sorted([NEW], [{ id: 1, rel: NEW }], { limit: null }));
   expect(await rels(page)).toEqual([...first(25), NEW]);
   expect(await foot(page)).toEqual(["new-row", "more-row"]);
   await page.evaluate(() => document.getElementById("body")!.scrollTo(0, 1e6));

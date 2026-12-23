@@ -111,3 +111,11 @@ it("renamed, it is still the row just made", async () => {
   b.rename("db/New.md", "db/Named.md");
   expect(await b.rows()).toMatchObject({ made: ["db/Named.md"], rels: ["db/Named.md", "db/a.md", "db/b.md"] });
 });
+
+it("a view's limit is set and taken away by its place, and said with each view", async () => {
+  const b = await base(BASE());
+  await b.send({ type: "spec", spec: { limit: 25 }, index: 1 });
+  expect((await b.rows()).data.views.map((v: Any) => v.limit)).toEqual([null, 25]);
+  await b.send({ type: "spec", spec: { limit: null }, index: 1 });
+  expect((await b.rows()).data.views.map((v: Any) => v.limit)).toEqual([null, null]);
+});

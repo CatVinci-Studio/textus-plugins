@@ -10,9 +10,6 @@
   /** In a tab of its own: rows drawn at first, and again each time the list
    *  is scrolled to its end, when the view sets no limit of its own. */
   const PAGE = 25;
-  /** In a document: rows shown before "Show N more", when the view sets no
-   *  limit of its own. */
-  const FIRST = 10;
   const TYPES = ["text", "number", "select", "tags", "date", "checkbox", "url"];
   const TYPE_ICONS = { text: "text", number: "number", select: "select", tags: "multi", date: "date", checkbox: "checkbox", url: "url" };
   // The order tones are given in (design standard 3.4).
@@ -23,7 +20,7 @@
   const keep = () => api.setState(state);
   /** How many rows scrolling has let through, past the first page. */
   let more = 0;
-  /** "Show N more" pressed: every row, in a document. */
+  /** "Show N more" pressed: every row, past the view's limit. */
   let all = false;
   const inTab = () => document.body.classList.contains("in-tab");
   /** A field being typed in: the view waits for it before drawing again. */
@@ -232,9 +229,9 @@
   }
 
   // ------------------------------------------------------ how many shown
-  // In a document the first rows, then a button for the rest; in a tab the
-  // rows as they are scrolled to. A view's limit is its first rows instead.
-  const cap = () => (inTab() ? (data.spec.limit || PAGE) + more : all ? Infinity : data.spec.limit || FIRST);
+  // In a document every row, or as many as the view's own limit and a button
+  // for the rest; in a tab the rows as they are scrolled to.
+  const cap = () => (inTab() ? (data.spec.limit || PAGE) + more : (!all && data.spec.limit) || Infinity);
   // Rows just made in the view are shown beside those (made.js).
   const made = databaseMade();
   const shownOf = (list) => cap() + made.count(list);
@@ -289,7 +286,7 @@
 
   // ---------------------------------------------------------------- views
   const { viewTabs, viewPicker, pickView } = databaseTabs({
-    api, $, el, icon, s, post, render,
+    api, $, el, icon, s, post, render, inTab,
     choose(index) {
       state.index = index;
       more = 0;
@@ -430,6 +427,8 @@
     }
     if (!m || m.type !== "data") return;
     if (data && data.spec && m.data.spec && data.spec.view !== m.data.spec.view) views.resetMonth();
+    // Another limit set: "Show N more" was for the one before.
+    if (data && data.spec && m.data.spec && data.spec.limit !== m.data.spec.limit) all = false;
     // Another base or view: what was undone there is not to be done here.
     if (!data || data.folder !== m.data.folder || data.index !== m.data.index) history.clear();
     const held = holding && tables.inPlace(drawn, m.data, renamed);

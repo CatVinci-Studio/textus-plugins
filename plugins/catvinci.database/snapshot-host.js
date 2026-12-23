@@ -86,7 +86,8 @@ async function snapshot(target, index, made) {
   return {
     spec,
     index: i,
-    views: spec.views,
+    // Each with its limit, for its menu.
+    views: spec.views.map((v) => ({ ...v, limit: database.viewSpec(base, v.index).limit })),
     folder: database.folderOf(base, self),
     made: mine,
     rows: all.map((r) => ({ rel: r.rel, name: r.name, props: r.props })),

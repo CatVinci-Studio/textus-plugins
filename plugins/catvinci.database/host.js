@@ -219,7 +219,7 @@ function draw(target, webview, context) {
             spec.kinds = spec.types;
             delete spec.types;
           }
-          return set(spec);
+          return set(spec, m.index ?? index);
         }
         case "renameProp":
           return renameProp(target, m.from, m.to);
