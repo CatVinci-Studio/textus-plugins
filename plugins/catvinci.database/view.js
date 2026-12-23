@@ -261,7 +261,8 @@
       more += PAGE;
       render();
     },
-    { root: $("body"), rootMargin: "0px 0px 200px 0px" },
+    // Past New too, which is between the last row and the mark.
+    { root: $("body"), rootMargin: "0px 0px 240px 0px" },
   );
 
   const views = databaseViews({
