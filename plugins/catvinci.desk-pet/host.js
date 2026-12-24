@@ -128,9 +128,9 @@ async function who() {
   return (aiOpen && guest) || "textus";
 }
 
-/** Her two quiet motions, each off until asked for in Settings. */
+/** Her two quiet motions, each on until turned off in Settings. */
 async function motions() {
-  return { breathe: (await setting("breathe")) === true, fade: (await setting("fade")) === true };
+  return { breathe: (await setting("breathe")) !== false, fade: (await setting("fade")) !== false };
 }
 
 function page(character, { breathe, fade }) {
@@ -146,8 +146,8 @@ function page(character, { breathe, fade }) {
   .stage { position: absolute; inset: calc(2.8 * var(--say) + var(--space-4) + 8px) 0 0; }
   /* One pose gives way to the next in one frame (decoding="sync": drawn as
      soon as it is shown), and between hops she is still, so nothing is drawn
-     again and again while nothing happens - unless Settings has her fade or
-     breathe. */
+     again and again while nothing happens - for who turns fading and
+     breathing off in Settings. */
   img { position: absolute; bottom: 0; left: 0; max-width: 100%; max-height: 100%; opacity: 0; pointer-events: none; }
   img.on { opacity: 1; }
   img.hop { animation: hop 0.5s var(--ease-spring-bouncy, ease-out); }

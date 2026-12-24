@@ -14,7 +14,7 @@
 - **Кто составит компанию:** следовать модели Textus AI (по умолчанию) или всегда один и тот же персонаж.
 - **Реплики в облачках:** выключите их, и она будет молчать.
 - **Напоминать об отдыхе поздно ночью:** если вы пишете с 23:00 до 5:00, она один раз за ночь напомнит вам лечь спать.
-- **Дышать, когда она неподвижна** и **Плавно менять позы:** сначала выключены; включите то, что нравится.
+- **Дышать, когда она неподвижна** и **Плавно менять позы:** сначала включены; выключите то, что не нужно.
 
 Она узнаёт только *о том*, что что-то произошло — вы набрали текст, сохранили, Textus AI думает, — но ни слова из ваших документов или разговоров, поэтому плагин не просит никаких разрешений.
 
@@ -24,7 +24,7 @@
 
 ## Изменения
 
-- **0.1.11** - Her breathing and the fade between poses are now settings, both off to start with: she sits still between her reactions and changes pose at once. ([#964](https://github.com/CatVinci-Studio/Textus/issues/964))
+- **0.1.11** - Two new settings: turn off her breathing, and she sits still between her reactions; turn off the fade, and she changes pose at once. ([#964](https://github.com/CatVinci-Studio/Textus/issues/964))
 - **0.1.10** - Its page is in every language Textus speaks. Its description begins with what she does, and no longer counts the characters or languages.
 - **0.1.9** - Code kept for Textus versions it no longer runs on is gone.
 - **0.1.8** - What she says sits above her, two lines at most, and never covers her face.

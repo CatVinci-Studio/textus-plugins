@@ -14,7 +14,7 @@ Affichez-la ou masquez-la avec **Extensions › Afficher ou masquer le compagnon
 - **Qui vous tient compagnie :** suivre le modèle de Textus AI (par défaut), ou toujours le même personnage.
 - **Bulles de dialogue :** désactivez-les et elle reste silencieuse.
 - **Me rappeler de me reposer tard le soir :** si vous écrivez entre 23 h et 5 h, elle vous rappelle une fois dans la nuit d’aller dormir.
-- **Respirer quand elle est immobile** et **Fondu d’une pose à l’autre :** désactivés au départ ; activez ceux qui vous plaisent.
+- **Respirer quand elle est immobile** et **Fondu d’une pose à l’autre :** activés au départ ; désactivez ceux dont vous ne voulez pas.
 
 Elle sait seulement *qu’il* s’est passé quelque chose - vous avez tapé, enregistré, Textus AI réfléchit -, jamais un mot de vos documents ni de vos conversations : le plugin ne demande donc aucune permission.
 
@@ -24,7 +24,7 @@ Moyu est le personnage de CatVinci Studio. Les LLM-chan sont les personnages que
 
 ## Changements
 
-- **0.1.11** - Her breathing and the fade between poses are now settings, both off to start with: she sits still between her reactions and changes pose at once. ([#964](https://github.com/CatVinci-Studio/Textus/issues/964))
+- **0.1.11** - Two new settings: turn off her breathing, and she sits still between her reactions; turn off the fade, and she changes pose at once. ([#964](https://github.com/CatVinci-Studio/Textus/issues/964))
 - **0.1.10** - Its page is in every language Textus speaks. Its description begins with what she does, and no longer counts the characters or languages.
 - **0.1.9** - Code kept for Textus versions it no longer runs on is gone.
 - **0.1.8** - What she says sits above her, two lines at most, and never covers her face.

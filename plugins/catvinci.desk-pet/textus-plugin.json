@@ -134,13 +134,13 @@
       {
         "key": "breathe",
         "type": "boolean",
-        "default": false,
+        "default": true,
         "title": "%breathe%"
       },
       {
         "key": "fade",
         "type": "boolean",
-        "default": false,
+        "default": true,
         "title": "%fade%"
       }
     ]

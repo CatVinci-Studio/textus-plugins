@@ -84,21 +84,21 @@ it("starts still when Textus is away", async () => {
   expect(posts.some((m) => m.paused === true)).toBe(true);
 });
 
-/** Breathing and fading are the user's to turn on (Textus#964), at once in
- *  the page already open. */
-it("breathes and fades only when Settings says so", async () => {
-  const off = loadPet();
-  await vi.waitFor(() => expect(off.page.html).toContain('<body class="">'));
-  const chosen: Record<string, unknown> = { breathe: true };
+/** Breathing and fading are on until the user turns one off (Textus#964),
+ *  at once in the page already open. */
+it("breathes and fades until Settings says otherwise", async () => {
+  const chosen: Record<string, unknown> = {};
   let changed = () => {};
-  const on = loadPet({}, {
+  const { page, posts } = loadPet({}, {
     settings: {
       get: async (key: string) => chosen[key],
       onDidChange: (f: () => void) => ((changed = f), { dispose() {} }),
     },
   });
-  await vi.waitFor(() => expect(on.page.html).toContain('<body class="breathe">'));
-  Object.assign(chosen, { breathe: false, fade: true });
+  await vi.waitFor(() => expect(page.html).toContain('<body class="breathe fade">'));
+  chosen.breathe = false;
   changed();
-  await vi.waitFor(() => expect(on.posts).toContainEqual({ breathe: false, fade: true }));
+  await vi.waitFor(() => expect(posts).toContainEqual({ breathe: false, fade: true }));
+  const off = loadPet();
+  await vi.waitFor(() => expect(off.page.html).toContain('<body class="">'));
 });
