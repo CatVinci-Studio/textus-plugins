@@ -3,7 +3,14 @@
 // document in its folder renames that folder and its links. Textus saves
 // the picture first (Settings › Images), so this follows its file events.
 // Where Typora front matter or an Obsidian, Logseq or Dendron setting says where pictures go, they stay.
-/* global imageFolder, folderPaths, freeName */
+// File › Export also saves the document and its pictures as one zip.
+/* global imageFolder, imagePack, folderPaths, freeName, JSZip */
+// jszip, run before this file, takes the host's module.exports for itself,
+// as a CommonJS module does: given back here.
+const Zip = typeof module !== "undefined" && module.exports !== exports ? module.exports : JSZip;
+if (typeof module !== "undefined") module.exports = exports;
+
+const t = (key, ...args) => textus.l10n.t(key, ...args);
 const WAIT_MS = 3000;
 
 const { slash, native } = folderPaths;
@@ -126,8 +133,79 @@ async function onRename(event) {
   await textus.files.process(event.to, (text) => imageFolder.rebase(text, oldName, imageFolder.baseOf(newAssets)));
 }
 
+/** The file `link` in the document at `doc` shows, "/"-separated: beside
+ *  the document, from the folder's top, or where Textus finds the link.
+ *  Null for none, or one outside the open folder. */
+async function pictureAt(link, doc, root) {
+  const isFile = async (path) => {
+    const stat = await textus.files.stat(native(path, doc)).catch(() => null);
+    return !!stat && !stat.isDir;
+  };
+  const dir = imageFolder.dirOf(slash(doc));
+  const top = root ? slash(root).replace(/\/+$/, "") : null;
+  // Obsidian finds an embed by its name anywhere: asked first.
+  const linked = async (text) => {
+    const path = slash(await textus.metadata.resolveLink(text, doc).catch(() => null));
+    return path && (await isFile(path)) ? path : null;
+  };
+  if (link.wiki) {
+    const path = await linked("[[" + link.target + "]]");
+    if (path) return path;
+  }
+  for (const s of imagePack.spellings(link.target)) {
+    const full = /^(?:\/|[a-z]:)/i.test(s);
+    const tries = full ? [s] : [imagePack.join(dir, s)];
+    if (top) tries.push(imagePack.join(top, s));
+    for (const path of tries) if (await isFile(path)) return path;
+  }
+  if (!link.wiki) return linked(link.target);
+  // Anywhere in the folder, the shortest path first, as Obsidian does. What
+  // a glob reads as its own in a name is asked for as any one character.
+  const name = imageFolder.baseOf(link.target).replace(/[[\]{}*?!]/g, "?");
+  const named = (await textus.files.find("**/" + name).catch(() => []))
+    .filter((f) => ("/" + slash(f.rel)).endsWith("/" + link.target))
+    .sort((a, b) => a.rel.length - b.rel.length);
+  return named.length ? slash(named[0].path) : null;
+}
+
+/** The document and the pictures it shows as a zip that reads the same
+ *  anywhere it is unpacked. The files in the folder are not touched. */
+async function zipped({ markdown, path }) {
+  const links = imagePack.pictures(markdown);
+  if (!path && links.length) throw new Error(t("saveFirst"));
+  const doc = slash(path) || "/" + t("untitled") + ".md";
+  const root = await textus.files.root().catch(() => null);
+  const key = (link) => (link.wiki ? "w" : "l") + link.target;
+  const found = new Map();
+  const bytes = new Map();
+  const missing = [];
+  for (const link of links) {
+    const file = await pictureAt(link, path, root);
+    // Read before its link changes: one that can't be read keeps its link.
+    if (file && !bytes.has(file)) {
+      const data = await textus.files.read(native(file, path)).catch(() => null);
+      if (data) bytes.set(file, new Uint8Array(data));
+    }
+    if (file && bytes.has(file)) found.set(key(link), file);
+    else missing.push(link.target);
+  }
+  const places = imagePack.places(doc, [...bytes.keys()]);
+  const zip = new Zip();
+  zip.file(imageFolder.baseOf(doc), imagePack.relinked(markdown, (link) => found.get(key(link)) || null, places));
+  // Pictures are compressed already, but for these.
+  for (const [file, data] of bytes)
+    zip.file(places.get(file), data, { compression: /\.(svg|bmp|tiff?)$/i.test(file) ? "DEFLATE" : "STORE" });
+  const out = await zip.generateAsync({ type: "uint8array", compression: "DEFLATE" });
+  if (missing.length) {
+    const names = missing.slice(0, 5).join(", ") + (missing.length > 5 ? "…" : "");
+    void textus.ui.message(t("missing", missing.length, names), { tone: "warning" });
+  }
+  return out;
+}
+
 exports.activate = function (ctx) {
   ctx.subscriptions.push(
+    textus.export.registerFormat("zip", { label: t("format"), extension: "zip", export: zipped }),
     textus.files.onDidCreate((e) => onCreate(e).catch(() => {})),
     textus.files.onDidRename((e) => onRename(e).catch(() => {})),
     textus.editor.onDidChange(() => void check().catch(() => {})),

@@ -8,11 +8,13 @@ Rien à activer ni à régler : elle fonctionne seule une fois installée.
 - Renommez un document dans son dossier, et son dossier d'images est renommé avec lui, liens compris - sauf si un autre document pointe aussi vers ce dossier ; dans ce cas, les deux restent tels quels.
 - Les images déjà présentes dans vos documents restent où elles sont.
 - Dans un coffre Obsidian qui définit un dossier de pièces jointes, et dans un graphe Logseq, les images restent là où cette application les met.
+- **Fichier › Exporter › Markdown et images (zip)** enregistre le document et toutes les images qu’il montre dans un seul zip à envoyer ; une fois décompressé, les images s’affichent. Celles rangées ailleurs dans le dossier ouvert viennent aussi, leurs liens adaptés dans la copie du zip ; vos fichiers ne changent pas. Les images du web restent des liens, et celles qui sont introuvables sont nommées.
 
-Elle prend en charge les images PNG, JPEG, GIF, WebP, AVIF, BMP, SVG, ICO, HEIC et TIFF. Elle demande Textus 1.4.0 ou plus récent. Elle demande à lire et écrire des fichiers, pour déplacer les images et renommer leurs dossiers, et à lire et modifier le document affiché, pour changer le lien vers une image déplacée.
+Elle prend en charge les images PNG, JPEG, GIF, WebP, AVIF, BMP, SVG, ICO, HEIC et TIFF. Elle demande Textus 1.4.4 ou plus récent. Elle demande à lire et écrire des fichiers, pour déplacer les images et renommer leurs dossiers, et à lire et modifier le document affiché, pour changer le lien vers une image déplacée.
 
 ## Changements
 
+- **0.2.0** - File › Export › Markdown and Pictures (zip): the document and every picture it shows in one file to share. Needs Textus 1.4.4.
 - **0.1.9** - A new icon, in the same look as the other official plugins.
 - **0.1.8** - Its page no longer says which devices it runs on: the store shows that. It names the Textus it needs, 1.4.0.
 - **0.1.7** - The store description now opens with what the plugin does.
