@@ -8,11 +8,13 @@ There is nothing to turn on or set; it works on its own once installed.
 - Rename a document within its folder and its picture folder is renamed with it, links included - unless another document also links into that folder, in which case both stay as they are.
 - Pictures already in your documents stay where they are.
 - In an Obsidian vault that sets an attachment folder, and in a Logseq graph, pictures stay where that app puts them.
+- **File › Export › Markdown and Pictures (zip)** saves the document and every picture it shows as one zip to send to someone; unpacked, it shows its pictures. Pictures kept elsewhere in the open folder come along, and their links in the zip's copy are changed to match; your own files are not touched. Pictures on the web stay links, and any that can't be found are named.
 
-It handles PNG, JPEG, GIF, WebP, AVIF, BMP, SVG, ICO, HEIC and TIFF pictures. It needs Textus 1.4.0 or later. It asks to read and write files, to move pictures and rename their folders, and to read and edit the document in front, to change the link to a moved picture.
+It handles PNG, JPEG, GIF, WebP, AVIF, BMP, SVG, ICO, HEIC and TIFF pictures. It needs Textus 1.4.4 or later. It asks to read and write files, to move pictures and rename their folders, and to read and edit the document in front, to change the link to a moved picture.
 
 ## Changes
 
+- **0.2.0** - File › Export › Markdown and Pictures (zip): the document and every picture it shows in one file to share. Needs Textus 1.4.4.
 - **0.1.9** - A new icon, in the same look as the other official plugins.
 - **0.1.8** - Its page no longer says which devices it runs on: the store shows that. It names the Textus it needs, 1.4.0.
 - **0.1.7** - The store description now opens with what the plugin does.

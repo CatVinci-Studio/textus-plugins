@@ -8,11 +8,13 @@ Não há nada a ligar nem a configurar; funciona sozinho depois de instalado.
 - Mude o nome de um documento dentro da pasta dele e a pasta de imagens muda de nome com ele, ligações incluídas - a não ser que outro documento também aponte para essa pasta; nesse caso, ambos ficam como estão.
 - As imagens que já estão nos seus documentos ficam onde estão.
 - Num cofre do Obsidian com pasta de anexos definida, e num grafo do Logseq, as imagens ficam onde essa app as põe.
+- **Arquivo › Exportar › Markdown e imagens (zip)** salva o documento e todas as imagens que mostra num só zip para enviar; depois de extraído, as imagens aparecem. As que estão noutro sítio da pasta aberta também vão, com as ligações alteradas na cópia do zip; os seus arquivos não mudam. As imagens da web continuam a ser ligações e as que não se encontram são indicadas.
 
-Trabalha com imagens PNG, JPEG, GIF, WebP, AVIF, BMP, SVG, ICO, HEIC e TIFF. Precisa do Textus 1.4.0 ou mais recente. Pede para ler e escrever ficheiros, para mover as imagens e mudar o nome das pastas, e para ler e editar o documento aberto, para mudar a ligação para uma imagem movida.
+Trabalha com imagens PNG, JPEG, GIF, WebP, AVIF, BMP, SVG, ICO, HEIC e TIFF. Precisa do Textus 1.4.4 ou mais recente. Pede para ler e escrever ficheiros, para mover as imagens e mudar o nome das pastas, e para ler e editar o documento aberto, para mudar a ligação para uma imagem movida.
 
 ## Alterações
 
+- **0.2.0** - File › Export › Markdown and Pictures (zip): the document and every picture it shows in one file to share. Needs Textus 1.4.4.
 - **0.1.9** - A new icon, in the same look as the other official plugins.
 - **0.1.8** - Its page no longer says which devices it runs on: the store shows that. It names the Textus it needs, 1.4.0.
 - **0.1.7** - The store description now opens with what the plugin does.

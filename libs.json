@@ -78,6 +78,7 @@
   "catvinci.quick-notes/lib/conventions.js": "./shared/conventions.js",
   "catvinci.image-folder/lib/folder-paths.js": "./shared/folder-paths.js",
   "catvinci.image-folder/lib/free-name.js": "./shared/free-name.js",
+  "catvinci.image-folder/lib/jszip.min.js": "jszip/dist/jszip.min.js",
   "catvinci.bookmarks/lib/folder-paths.js": "./shared/folder-paths.js",
   "catvinci.wakatime/lib/folder-paths.js": "./shared/folder-paths.js",
   "catvinci.quick-insert/lib/folder-paths.js": "./shared/folder-paths.js",

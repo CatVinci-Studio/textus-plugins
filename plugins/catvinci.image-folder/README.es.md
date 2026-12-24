@@ -8,11 +8,13 @@ No hay nada que activar ni ajustar; funciona solo en cuanto lo instalas.
 - Si renombras un documento dentro de su carpeta, su carpeta de imágenes se renombra con él, enlaces incluidos, salvo que otro documento también enlace a esa carpeta; en ese caso ambos se quedan como están.
 - Las imágenes que ya están en tus documentos se quedan donde están.
 - En una bóveda de Obsidian con carpeta de adjuntos configurada, y en un grafo de Logseq, las imágenes se quedan donde las pone esa app.
+- **Archivo › Exportar › Markdown e imágenes (zip)** guarda el documento y todas las imágenes que muestra en un solo zip para enviarlo; al descomprimirlo, las imágenes se ven. También entran las que están en otro lugar de la carpeta abierta, con sus enlaces cambiados en la copia del zip; tus archivos no se tocan. Las imágenes de la web siguen siendo enlaces y las que no se encuentran se nombran.
 
-Trabaja con imágenes PNG, JPEG, GIF, WebP, AVIF, BMP, SVG, ICO, HEIC y TIFF. Necesita Textus 1.4.0 o posterior. Pide leer y escribir archivos, para mover las imágenes y renombrar sus carpetas, y leer y editar el documento que tienes delante, para cambiar el enlace a una imagen movida.
+Trabaja con imágenes PNG, JPEG, GIF, WebP, AVIF, BMP, SVG, ICO, HEIC y TIFF. Necesita Textus 1.4.4 o posterior. Pide leer y escribir archivos, para mover las imágenes y renombrar sus carpetas, y leer y editar el documento que tienes delante, para cambiar el enlace a una imagen movida.
 
 ## Cambios
 
+- **0.2.0** - File › Export › Markdown and Pictures (zip): the document and every picture it shows in one file to share. Needs Textus 1.4.4.
 - **0.1.9** - A new icon, in the same look as the other official plugins.
 - **0.1.8** - Its page no longer says which devices it runs on: the store shows that. It names the Textus it needs, 1.4.0.
 - **0.1.7** - The store description now opens with what the plugin does.

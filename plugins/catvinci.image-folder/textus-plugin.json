@@ -1,7 +1,7 @@
 {
   "id": "catvinci.image-folder",
   "name": "%name%",
-  "version": "0.1.9",
+  "version": "0.2.0",
   "publisher": "catvinci",
   "author": "CatVinci Studio",
   "description": "%description%",
@@ -9,7 +9,7 @@
   "license": "MIT",
   "repository": "https://github.com/CatVinci-Studio/textus-plugins",
   "engines": {
-    "textus": ">=1.4.0"
+    "textus": ">=1.4.4"
   },
   "platforms": [
     "desktop"
@@ -18,7 +18,9 @@
   "main": [
     "lib/folder-paths.js",
     "lib/free-name.js",
+    "lib/jszip.min.js",
     "folder.js",
+    "pack.js",
     "host.js"
   ],
   "permissions": [
@@ -34,43 +36,83 @@
   "l10n": {
     "en": {
       "name": "Images Follow Document",
-      "description": "Each document's pictures in a folder beside it: Note.assets/ for Note.md, as Typora and VS Code keep them."
+      "description": "Each document's pictures in a folder beside it: Note.assets/ for Note.md, as Typora and VS Code keep them.",
+      "format": "Markdown and Pictures (zip)",
+      "saveFirst": "Save the document first: its pictures are found from where it is.",
+      "untitled": "Untitled",
+      "missing": "Not in the zip ({0}), not found in the open folder: {1}"
     },
     "zh": {
       "name": "图片跟随文档",
-      "description": "图片存进文档旁的同名文件夹：Note.md 的图片放在 Note.assets/，和 Typora、VS Code 一样。"
+      "description": "图片存进文档旁的同名文件夹：Note.md 的图片放在 Note.assets/，和 Typora、VS Code 一样。",
+      "format": "Markdown 和图片（zip）",
+      "saveFirst": "请先保存文档，才能找到它的图片。",
+      "untitled": "未命名",
+      "missing": "有 {0} 张图片在打开的文件夹里找不到，没有放进压缩包：{1}"
     },
     "zh-Hant": {
       "name": "圖片跟隨文件",
-      "description": "圖片存進文件旁的同名資料夾：Note.md 的圖片放在 Note.assets/，和 Typora、VS Code 一樣。"
+      "description": "圖片存進文件旁的同名資料夾：Note.md 的圖片放在 Note.assets/，和 Typora、VS Code 一樣。",
+      "format": "Markdown 和圖片（zip）",
+      "saveFirst": "請先儲存文件，才能找到它的圖片。",
+      "untitled": "未命名",
+      "missing": "有 {0} 張圖片在開啟的資料夾裡找不到，沒有放進壓縮檔：{1}"
     },
     "ja": {
       "name": "画像を文書のそばに",
-      "description": "画像を文書の横の同名フォルダに保存：Note.md なら Note.assets/ に置きます。Typora や VS Code と同じです。"
+      "description": "画像を文書の横の同名フォルダに保存：Note.md なら Note.assets/ に置きます。Typora や VS Code と同じです。",
+      "format": "Markdown と画像（zip）",
+      "saveFirst": "先に文書を保存してください。画像は文書の場所から探します。",
+      "untitled": "無題",
+      "missing": "開いているフォルダに見つからず、zip に入っていない画像（{0}）：{1}"
     },
     "ko": {
       "name": "이미지를 문서 곁에",
-      "description": "그림을 문서 옆 같은 이름 폴더에 저장: Note.md라면 Note.assets/에 둡니다. Typora, VS Code와 같습니다."
+      "description": "그림을 문서 옆 같은 이름 폴더에 저장: Note.md라면 Note.assets/에 둡니다. Typora, VS Code와 같습니다.",
+      "format": "Markdown과 이미지(zip)",
+      "saveFirst": "먼저 문서를 저장하세요. 이미지는 문서 위치에서 찾습니다.",
+      "untitled": "제목 없음",
+      "missing": "열린 폴더에서 찾지 못해 zip에 넣지 못한 이미지({0}): {1}"
     },
     "es": {
       "name": "Imágenes junto al documento",
-      "description": "Las imágenes de cada documento en una carpeta a su lado: Note.assets/ para Note.md, como Typora y VS Code."
+      "description": "Las imágenes de cada documento en una carpeta a su lado: Note.assets/ para Note.md, como Typora y VS Code.",
+      "format": "Markdown e imágenes (zip)",
+      "saveFirst": "Guarda antes el documento: sus imágenes se buscan desde donde está.",
+      "untitled": "Sin título",
+      "missing": "Fuera del zip ({0}), no están en la carpeta abierta: {1}"
     },
     "fr": {
       "name": "Images avec le document",
-      "description": "Les images de chaque document dans un dossier à côté de lui : Note.assets/ pour Note.md, comme Typora et VS Code."
+      "description": "Les images de chaque document dans un dossier à côté de lui : Note.assets/ pour Note.md, comme Typora et VS Code.",
+      "format": "Markdown et images (zip)",
+      "saveFirst": "Enregistrez d’abord le document : ses images sont cherchées depuis son emplacement.",
+      "untitled": "Sans titre",
+      "missing": "Absentes du zip ({0}), introuvables dans le dossier ouvert : {1}"
     },
     "de": {
       "name": "Bilder beim Dokument",
-      "description": "Die Bilder jedes Dokuments in einem Ordner daneben: Note.assets/ für Note.md – wie Typora und VS Code."
+      "description": "Die Bilder jedes Dokuments in einem Ordner daneben: Note.assets/ für Note.md – wie Typora und VS Code.",
+      "format": "Markdown und Bilder (zip)",
+      "saveFirst": "Speichern Sie zuerst das Dokument: Seine Bilder werden von dort aus gesucht.",
+      "untitled": "Unbenannt",
+      "missing": "Nicht im Zip ({0}), im geöffneten Ordner nicht gefunden: {1}"
     },
     "ru": {
       "name": "Картинки рядом с документом",
-      "description": "Картинки документа в папке рядом с ним: Note.assets/ для Note.md, как в Typora и VS Code."
+      "description": "Картинки документа в папке рядом с ним: Note.assets/ для Note.md, как в Typora и VS Code.",
+      "format": "Markdown и картинки (zip)",
+      "saveFirst": "Сначала сохраните документ: картинки ищутся от его места.",
+      "untitled": "Без названия",
+      "missing": "Не вошли в zip ({0}), не найдены в открытой папке: {1}"
     },
     "pt": {
       "name": "Imagens junto ao documento",
-      "description": "As imagens de cada documento numa pasta ao lado dele: Note.assets/ para Note.md, como o Typora e o VS Code."
+      "description": "As imagens de cada documento numa pasta ao lado dele: Note.assets/ para Note.md, como o Typora e o VS Code.",
+      "format": "Markdown e imagens (zip)",
+      "saveFirst": "Salve primeiro o documento: as imagens são procuradas a partir dele.",
+      "untitled": "Sem título",
+      "missing": "Fora do zip ({0}), não encontradas na pasta aberta: {1}"
     }
   }
 }
