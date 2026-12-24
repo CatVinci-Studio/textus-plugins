@@ -83,3 +83,11 @@ it("starts still when Textus is away", async () => {
   heard.page({ ready: true });
   expect(posts.some((m) => m.paused === true)).toBe(true);
 });
+
+/** Nothing on her page is animated for ever (Textus#964): she would grow
+ *  and shrink, and be drawn again and again, while nothing happens. */
+it("is still between her reactions", async () => {
+  const { page } = loadPet();
+  await vi.waitFor(() => expect(page.html).toContain("pets/textus/"));
+  expect(page.html).not.toMatch(/animation[^;}]*\binfinite\b/);
+});

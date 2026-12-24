@@ -23,6 +23,7 @@
 
 ## 更新履歴
 
+- **0.1.11** - She sits still between her reactions instead of slowly growing and shrinking all the time, and changes pose at once instead of fading from one picture to the next. ([#964](https://github.com/CatVinci-Studio/Textus/issues/964))
 - **0.1.10** - Its page is in every language Textus speaks. Its description begins with what she does, and no longer counts the characters or languages.
 - **0.1.9** - Code kept for Textus versions it no longer runs on is gone.
 - **0.1.8** - What she says sits above her, two lines at most, and never covers her face.

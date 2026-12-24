@@ -12,8 +12,7 @@ import { join, relative } from "node:path";
 
 /** "path:line text fragment": why it stays. */
 const ALLOWED = {
-  "plugins/catvinci.desk-pet/host.js:144 breathe 3.6s": "the pet's own breathing, not the interface's motion",
-  "plugins/catvinci.desk-pet/host.js:145 hop 0.5s": "the pet's own hop, not the interface's motion",
+  "plugins/catvinci.desk-pet/host.js:148 hop 0.5s": "the pet's own hop, not the interface's motion",
 };
 
 /** "path selector": why that rule may change a shared control's look. */

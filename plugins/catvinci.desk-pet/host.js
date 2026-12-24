@@ -131,7 +131,7 @@ async function who() {
 function page(character) {
   const imgs = POSES.map(
     (name, i) =>
-      `<img data-pose="${name}" alt="" src="textus-resource:pets/${character}/0${i + 1}-${name}.webp">`,
+      `<img data-pose="${name}" alt="" decoding="sync" src="textus-resource:pets/${character}/0${i + 1}-${name}.webp">`,
   ).join("");
   return `<!doctype html><html><head><style>
   body { margin: 0; height: 100vh; overflow: hidden; user-select: none; }
@@ -139,11 +139,13 @@ function page(character) {
      her face. */
   body { --say: clamp(var(--text-caption), 7cqi, var(--text-secondary)); }
   .stage { position: absolute; inset: calc(2.8 * var(--say) + var(--space-4) + 8px) 0 0; }
-  img { position: absolute; bottom: 0; left: 0; max-width: 100%; max-height: 100%; opacity: 0; transform-origin: 50% 100%;
-    transition: opacity var(--dur-fast) var(--ease-standard); pointer-events: none; }
-  img.on { opacity: 1; animation: breathe 3.6s ease-in-out infinite; }
-  img.hop { animation: hop 0.5s var(--ease-spring-bouncy, ease-out), breathe 3.6s ease-in-out 0.5s infinite; }
-  @keyframes breathe { 0%, 100% { transform: scale(1, 1); } 50% { transform: scale(1.012, 1.02); } }
+  /* One pose gives way to the next in one frame (decoding="sync": drawn as
+     soon as it is shown): faded into each other, both are see-through
+     halfway. Between hops she is still, so nothing is drawn again and again
+     while nothing happens. */
+  img { position: absolute; bottom: 0; left: 0; max-width: 100%; max-height: 100%; opacity: 0; pointer-events: none; }
+  img.on { opacity: 1; }
+  img.hop { animation: hop 0.5s var(--ease-spring-bouncy, ease-out); }
   @keyframes hop { 0%, 100% { transform: translateY(0); } 40% { transform: translateY(-5%); } }
   body.paused img { animation-play-state: paused; }
   .stage.turned img { scale: -1 1; }
@@ -158,7 +160,7 @@ function page(character) {
     opacity: 0; transition: opacity var(--dur-base) var(--ease-standard); pointer-events: none; }
   .stage.end ~ .bubble { --at: 65%; }
   .bubble.on { opacity: 1; }
-  @media (prefers-reduced-motion: reduce) { img.on, img.hop { animation: none; } }
+  @media (prefers-reduced-motion: reduce) { img.hop { animation: none; } }
 </style></head><body>
 <div class="stage">${imgs}</div><div class="tx-bubble bubble" id="bubble" data-bubble-tail="bottom"></div>
 <script>
