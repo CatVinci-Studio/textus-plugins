@@ -14,6 +14,7 @@
 - **陪你的是：** 跟隨 Textus AI 的模型（預設），或一直是同一個角色。
 - **對話氣泡：** 關掉後，她就安安靜靜的。
 - **深夜提醒我休息：** 如果你在晚上 11 點到早上 5 點之間寫作，她當晚會提醒你一次去睡覺。
+- **靜止時有呼吸動畫**、**換姿勢時淡入淡出**：預設都關著，喜歡哪個就打開哪個。
 
 她只知道*有事發生*：你打了字、你儲存了、Textus AI 正在思考，但從來看不到你文件或對話裡的任何一個字，所以外掛不要求任何權限。
 
@@ -23,7 +24,7 @@
 
 ## 更新紀錄
 
-- **0.1.11** - She sits still between her reactions instead of slowly growing and shrinking all the time, and changes pose at once instead of fading from one picture to the next. ([#964](https://github.com/CatVinci-Studio/Textus/issues/964))
+- **0.1.11** - Her breathing and the fade between poses are now settings, both off to start with: she sits still between her reactions and changes pose at once. ([#964](https://github.com/CatVinci-Studio/Textus/issues/964))
 - **0.1.10** - Its page is in every language Textus speaks. Its description begins with what she does, and no longer counts the characters or languages.
 - **0.1.9** - Code kept for Textus versions it no longer runs on is gone.
 - **0.1.8** - What she says sits above her, two lines at most, and never covers her face.

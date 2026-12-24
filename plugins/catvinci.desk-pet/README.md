@@ -14,6 +14,7 @@ Turn her on or off with **Plugins › Show or Hide the Desk Pet**, or from the c
 - **Who keeps you company:** follow Textus AI's model (the default), or always the same character.
 - **Speech bubbles:** turn them off and she stays quiet.
 - **Remind me to rest late at night:** if you write between 11 pm and 5 am, she reminds you once that night to go to sleep.
+- **Breathe while she sits still** and **Fade from one pose to the next:** both start off; turn on the ones you like.
 
 She hears only *that* something happened - you typed, you saved, Textus AI is thinking - never a word of your documents or conversations, so the plugin asks for no permissions.
 
@@ -23,7 +24,7 @@ Moyu is CatVinci Studio's own character. The LLM-chan are the community's person
 
 ## Changes
 
-- **0.1.11** - She sits still between her reactions instead of slowly growing and shrinking all the time, and changes pose at once instead of fading from one picture to the next. ([#964](https://github.com/CatVinci-Studio/Textus/issues/964))
+- **0.1.11** - Her breathing and the fade between poses are now settings, both off to start with: she sits still between her reactions and changes pose at once. ([#964](https://github.com/CatVinci-Studio/Textus/issues/964))
 - **0.1.10** - Its page is in every language Textus speaks. Its description begins with what she does, and no longer counts the characters or languages.
 - **0.1.9** - Code kept for Textus versions it no longer runs on is gone.
 - **0.1.8** - What she says sits above her, two lines at most, and never covers her face.

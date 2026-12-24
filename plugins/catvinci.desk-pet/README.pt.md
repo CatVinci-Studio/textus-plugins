@@ -14,6 +14,7 @@ Ligue-a ou desligue-a com **Plugins › Mostrar ou ocultar a mascote**, ou pela 
 - **Quem faz companhia:** seguir o modelo do Textus AI (o padrão) ou sempre a mesma personagem.
 - **Balões de fala:** desligue-os e ela fica em silêncio.
 - **Lembrar-me de descansar tarde da noite:** se você escrever entre 23h e 5h, ela lembra você uma vez nessa noite de ir dormir.
+- **Respirar quando está parada** e **Transição suave entre as poses:** começam desligadas; ligue as que preferir.
 
 Ela só sabe *que* algo aconteceu - você digitou, salvou, o Textus AI está pensando -, nunca uma palavra dos seus documentos ou conversas, por isso o plugin não pede permissões.
 
@@ -23,7 +24,7 @@ A Moyu é uma personagem da própria CatVinci Studio. As LLM-chan são as person
 
 ## Alterações
 
-- **0.1.11** - She sits still between her reactions instead of slowly growing and shrinking all the time, and changes pose at once instead of fading from one picture to the next. ([#964](https://github.com/CatVinci-Studio/Textus/issues/964))
+- **0.1.11** - Her breathing and the fade between poses are now settings, both off to start with: she sits still between her reactions and changes pose at once. ([#964](https://github.com/CatVinci-Studio/Textus/issues/964))
 - **0.1.10** - Its page is in every language Textus speaks. Its description begins with what she does, and no longer counts the characters or languages.
 - **0.1.9** - Code kept for Textus versions it no longer runs on is gone.
 - **0.1.8** - What she says sits above her, two lines at most, and never covers her face.

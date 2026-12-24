@@ -14,6 +14,7 @@
 - **곁에 있는 친구:** Textus AI의 모델을 따라가거나(기본값), 늘 같은 캐릭터를 둡니다.
 - **말풍선:** 끄면 조용히 있습니다.
 - **밤늦게 쉬라고 알려 주기:** 밤 11시부터 새벽 5시 사이에 글을 쓰면, 그날 밤 한 번 자라고 알려 줍니다.
+- **가만히 있을 때 숨쉬기**, **자세를 바꿀 때 서서히 전환**: 둘 다 기본은 꺼져 있습니다. 원하는 것을 켜세요.
 
 무언가 일어났다는 *사실*만 압니다. 입력했다, 저장했다, Textus AI가 생각 중이다. 문서나 대화의 내용은 한 글자도 모르기 때문에 플러그인은 권한을 요청하지 않습니다.
 
@@ -23,7 +24,7 @@ Moyu는 CatVinci Studio의 캐릭터입니다. LLM 짱은 커뮤니티가 만든
 
 ## 변경 내역
 
-- **0.1.11** - She sits still between her reactions instead of slowly growing and shrinking all the time, and changes pose at once instead of fading from one picture to the next. ([#964](https://github.com/CatVinci-Studio/Textus/issues/964))
+- **0.1.11** - Her breathing and the fade between poses are now settings, both off to start with: she sits still between her reactions and changes pose at once. ([#964](https://github.com/CatVinci-Studio/Textus/issues/964))
 - **0.1.10** - Its page is in every language Textus speaks. Its description begins with what she does, and no longer counts the characters or languages.
 - **0.1.9** - Code kept for Textus versions it no longer runs on is gone.
 - **0.1.8** - What she says sits above her, two lines at most, and never covers her face.

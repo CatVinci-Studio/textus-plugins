@@ -73,3 +73,21 @@ test("a hop plays once and leaves her still", async ({ page }) => {
   expect(await running(page)).toBe(1);
   await expect.poll(() => running(page)).toBe(0);
 });
+
+test("told to breathe and fade, she does, and holds still while Textus is away", async ({ page }) => {
+  await pet(page);
+  const heights = new Set((await frames(page, { breathe: true, fade: true }, 1200)).map((f) => f.height));
+  expect(heights.size).toBeGreaterThan(5);
+  const seen = await frames(page, { pose: "happy" }, 300);
+  expect(seen.some((f) => f.shown.some((o) => o < 1))).toBe(true);
+  const still = await frames(page, { paused: true }, 300);
+  expect(new Set(still.slice(1).map((f) => f.height)).size).toBe(1);
+  await frames(page, { paused: false, breathe: false, fade: false }, 50);
+  expect(await running(page)).toBe(0);
+});
+
+test("shown a pose with no word of a hop, as a page just loaded is, she doesn't hop", async ({ page }) => {
+  await pet(page);
+  await frames(page, { pose: "daydream" }, 50);
+  expect(await page.locator("img.hop").count()).toBe(0);
+});

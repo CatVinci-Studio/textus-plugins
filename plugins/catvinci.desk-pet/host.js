@@ -128,7 +128,12 @@ async function who() {
   return (aiOpen && guest) || "textus";
 }
 
-function page(character) {
+/** Her two quiet motions, each off until asked for in Settings. */
+async function motions() {
+  return { breathe: (await setting("breathe")) === true, fade: (await setting("fade")) === true };
+}
+
+function page(character, { breathe, fade }) {
   const imgs = POSES.map(
     (name, i) =>
       `<img data-pose="${name}" alt="" decoding="sync" src="textus-resource:pets/${character}/0${i + 1}-${name}.webp">`,
@@ -140,14 +145,20 @@ function page(character) {
   body { --say: clamp(var(--text-caption), 7cqi, var(--text-secondary)); }
   .stage { position: absolute; inset: calc(2.8 * var(--say) + var(--space-4) + 8px) 0 0; }
   /* One pose gives way to the next in one frame (decoding="sync": drawn as
-     soon as it is shown): faded into each other, both are see-through
-     halfway. Between hops she is still, so nothing is drawn again and again
-     while nothing happens. */
+     soon as it is shown), and between hops she is still, so nothing is drawn
+     again and again while nothing happens - unless Settings has her fade or
+     breathe. */
   img { position: absolute; bottom: 0; left: 0; max-width: 100%; max-height: 100%; opacity: 0; pointer-events: none; }
   img.on { opacity: 1; }
   img.hop { animation: hop 0.5s var(--ease-spring-bouncy, ease-out); }
+  @media (prefers-reduced-motion: no-preference) {
+    body.fade img { transition: opacity var(--dur-fast) var(--ease-standard); }
+    body.breathe img.on { transform-origin: 50% 100%; animation: breathe 3.6s ease-in-out infinite; }
+    body.breathe img.hop { animation: hop 0.5s var(--ease-spring-bouncy, ease-out), breathe 3.6s ease-in-out 0.5s infinite; }
+  }
+  @keyframes breathe { 0%, 100% { transform: scale(1, 1); } 50% { transform: scale(1.012, 1.02); } }
   @keyframes hop { 0%, 100% { transform: translateY(0); } 40% { transform: translateY(-5%); } }
-  body.paused img { animation-play-state: paused; }
+  body.paused img { animation-play-state: paused !important; }
   .stage.turned img { scale: -1 1; }
   .stage.end img { left: auto; right: 0; }
   /* A small pet's line shrinks with it, to a floor still readable, and
@@ -161,7 +172,7 @@ function page(character) {
   .stage.end ~ .bubble { --at: 65%; }
   .bubble.on { opacity: 1; }
   @media (prefers-reduced-motion: reduce) { img.hop { animation: none; } }
-</style></head><body>
+</style></head><body class="${[breathe && "breathe", fade && "fade"].filter(Boolean).join(" ")}">
 <div class="stage">${imgs}</div><div class="tx-bubble bubble" id="bubble" data-bubble-tail="bottom"></div>
 <script>
   const api = acquireTextusApi();
@@ -171,13 +182,15 @@ function page(character) {
     for (const img of document.querySelectorAll("img")) {
       const on = img.dataset.pose === name;
       img.classList.toggle("on", on);
-      img.classList.toggle("hop", on && hop);
+      img.classList.toggle("hop", on && !!hop);
     }
   }
   // Older Textus has only onMessage.
   api["onDidReceiveMessage" in api ? "onDidReceiveMessage" : "onMessage"]((m) => {
     if (m.pose) show(m.pose, m.hop);
     if (typeof m.paused === "boolean") document.body.classList.toggle("paused", m.paused);
+    for (const name of ["breathe", "fade"])
+      if (typeof m[name] === "boolean") document.body.classList.toggle(name, m[name]);
     if (typeof m.turned === "boolean") document.querySelector(".stage").classList.toggle("turned", m.turned);
     if (typeof m.end === "boolean") document.querySelector(".stage").classList.toggle("end", m.end);
     if (m.say) {
@@ -197,10 +210,10 @@ function page(character) {
 /** The page again when the one who is out changed. */
 async function refresh() {
   if (!webview) return;
-  const character = await who();
-  if (character === shownFor) return;
+  const [character, moves] = [await who(), await motions()];
+  if (!webview || character === shownFor) return void webview?.postMessage(moves);
   shownFor = character;
-  webview.html = page(character);
+  webview.html = page(character, moves);
 }
 
 /** Her half and whether she's folded, as Textus has her now. */

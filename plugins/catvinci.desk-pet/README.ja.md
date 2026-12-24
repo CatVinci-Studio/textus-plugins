@@ -14,6 +14,7 @@
 - **そばにいるのは**：Textus AI のモデルに合わせる（既定）か、いつも同じキャラクターか。
 - **吹き出し**：オフにすると静かにしています。
 - **深夜は休むよう知らせる**：午後 11 時から午前 5 時のあいだに書いていると、その夜に一度、寝るよう声をかけます。
+- **じっとしているとき呼吸する**、**ポーズをゆっくり切り替える**：どちらも既定ではオフです。好みでオンにしてください。
 
 彼女にわかるのは何かが *起きた* ことだけです（入力した、保存した、Textus AI が考えている）。文書や会話の言葉は一つも知らないので、このプラグインは権限を求めません。
 
@@ -23,7 +24,7 @@
 
 ## 更新履歴
 
-- **0.1.11** - She sits still between her reactions instead of slowly growing and shrinking all the time, and changes pose at once instead of fading from one picture to the next. ([#964](https://github.com/CatVinci-Studio/Textus/issues/964))
+- **0.1.11** - Her breathing and the fade between poses are now settings, both off to start with: she sits still between her reactions and changes pose at once. ([#964](https://github.com/CatVinci-Studio/Textus/issues/964))
 - **0.1.10** - Its page is in every language Textus speaks. Its description begins with what she does, and no longer counts the characters or languages.
 - **0.1.9** - Code kept for Textus versions it no longer runs on is gone.
 - **0.1.8** - What she says sits above her, two lines at most, and never covers her face.
