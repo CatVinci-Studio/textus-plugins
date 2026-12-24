@@ -14,6 +14,7 @@ Schalten Sie sie mit **Plugins › Schreibtisch-Pet ein- oder ausblenden** oder 
 - **Wer Ihnen Gesellschaft leistet:** dem Modell von Textus AI folgen (Standard) oder immer dieselbe Figur.
 - **Sprechblasen:** Schalten Sie sie aus, und sie bleibt still.
 - **Spät in der Nacht an eine Pause erinnern:** Schreiben Sie zwischen 23 und 5 Uhr, erinnert sie Sie in dieser Nacht einmal daran, schlafen zu gehen.
+- **Atmen, wenn sie stillsitzt** und **Posen weich überblenden:** Beides ist zunächst an; schalten Sie aus, was Sie nicht möchten.
 
 Sie erfährt nur, *dass* etwas geschehen ist – Sie haben getippt, gespeichert, Textus AI denkt nach –, nie ein Wort Ihrer Dokumente oder Gespräche, daher fragt das Plugin nach keinen Berechtigungen.
 
@@ -23,6 +24,7 @@ Moyu ist eine eigene Figur von CatVinci Studio. Die LLM-chan sind die Personas, 
 
 ## Änderungen
 
+- **0.1.11** - Two new settings: turn off her breathing, and she sits still between her reactions; turn off the fade, and she changes pose at once. ([#964](https://github.com/CatVinci-Studio/Textus/issues/964))
 - **0.1.10** - Its page is in every language Textus speaks. Its description begins with what she does, and no longer counts the characters or languages.
 - **0.1.9** - Code kept for Textus versions it no longer runs on is gone.
 - **0.1.8** - What she says sits above her, two lines at most, and never covers her face.

@@ -14,6 +14,7 @@ Actívala o desactívala con **Complementos › Mostrar u ocultar la mascota**, 
 - **Quién te acompaña:** seguir el modelo de Textus AI (por defecto) o siempre el mismo personaje.
 - **Bocadillos:** desactívalos y se queda callada.
 - **Recordarme descansar de madrugada:** si escribes entre las 11 de la noche y las 5 de la mañana, te recuerda una vez esa noche que te vayas a dormir.
+- **Respirar cuando está quieta** y **Fundir una pose con la siguiente:** las dos empiezan activadas; desactiva las que no quieras.
 
 Solo se entera de *que* algo pasó - tecleaste, guardaste, Textus AI está pensando -, nunca de una palabra de tus documentos o conversaciones, así que el plugin no pide permisos.
 
@@ -23,6 +24,7 @@ Moyu es un personaje propio de CatVinci Studio. Las LLM-chan son las personifica
 
 ## Cambios
 
+- **0.1.11** - Two new settings: turn off her breathing, and she sits still between her reactions; turn off the fade, and she changes pose at once. ([#964](https://github.com/CatVinci-Studio/Textus/issues/964))
 - **0.1.10** - Its page is in every language Textus speaks. Its description begins with what she does, and no longer counts the characters or languages.
 - **0.1.9** - Code kept for Textus versions it no longer runs on is gone.
 - **0.1.8** - What she says sits above her, two lines at most, and never covers her face.

@@ -83,3 +83,22 @@ it("starts still when Textus is away", async () => {
   heard.page({ ready: true });
   expect(posts.some((m) => m.paused === true)).toBe(true);
 });
+
+/** Breathing and fading are on until the user turns one off (Textus#964),
+ *  at once in the page already open. */
+it("breathes and fades until Settings says otherwise", async () => {
+  const chosen: Record<string, unknown> = {};
+  let changed = () => {};
+  const { page, posts } = loadPet({}, {
+    settings: {
+      get: async (key: string) => chosen[key],
+      onDidChange: (f: () => void) => ((changed = f), { dispose() {} }),
+    },
+  });
+  await vi.waitFor(() => expect(page.html).toContain('<body class="breathe fade">'));
+  chosen.breathe = false;
+  changed();
+  await vi.waitFor(() => expect(posts).toContainEqual({ breathe: false, fade: true }));
+  const off = loadPet();
+  await vi.waitFor(() => expect(off.page.html).toContain('<body class="">'));
+});
