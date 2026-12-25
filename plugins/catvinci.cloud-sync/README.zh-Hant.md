@@ -1,6 +1,6 @@
 # 雲端同步
 
-透過你自己的 S3 相容儲存、WebDAV 或堅果雲，讓一個資料夾在你的各台電腦上保持一致；雲端會保留舊版本，你也可以選擇在資料離開每台裝置前先加密。
+透過你自己的 S3 相容儲存、七牛雲 Kodo、WebDAV 或堅果雲，讓一個資料夾在你的各台電腦上保持一致；雲端會保留舊版本，你也可以選擇在資料離開每台裝置前先加密。
 
 開啟端對端加密後，儲存服務既看不到檔案的內容，也看不到檔名。
 雲端同步需要 Textus 1.4.1 以上版本。
@@ -133,7 +133,7 @@ S3 可以在 **更多選項** 裡設定自訂端點（留空代表 AWS）、區�
 
 ## 中斷的同步
 
-遠端鎖定讓各台裝置依序同步。S3 使用 `If-None-Match: *`；WebDAV 先上傳暫存檔，再以 `Overwrite: F` 執行 `MOVE`，堅果雲對已存在目標回傳的 409 也照此處理。同步碰到工作區資料之前，連線測試會先確認互斥機制可用。Textus 格式不需要任何列出檔案的 API，也不需要沒有上限的目錄列表；一般檔案則逐層列出每個資料夾（Depth 1，依堅果雲的分頁），或用 S3 的 `ListObjectsV2`。
+遠端鎖定讓各台裝置依序同步。S3 使用 `If-None-Match: *`；七牛雲 Kodo 的 S3 位址會覆寫已有的鎖定，所以 Kodo 透過七牛的上傳網域、以帶 `insertOnly` 的上傳憑證建立鎖定，已有同名檔案時會被拒絕（614），讀取和刪除仍走 S3 位址；WebDAV 先上傳暫存檔，再以 `Overwrite: F` 執行 `MOVE`，堅果雲對已存在目標回傳的 409 也照此處理。同步碰到工作區資料之前，連線測試會先確認互斥機制可用。Textus 格式不需要任何列出檔案的 API，也不需要沒有上限的目錄列表；一般檔案則逐層列出每個資料夾（Depth 1，依堅果雲的分頁），或用 S3 的 `ListObjectsV2`。
 
 加密區塊和一份不可變更的快照，會在發布 `v2/head.bin` 之前寫好。本機的基準只在發布成功後才前進。重試時會重複使用已完成的區塊，重新啟動後也一樣：中斷的同步已存好的區塊會記在本機，不再檢查，只要期間沒有其他裝置發布過。取消會在目前的網路請求結束後停下，並盡可能釋放鎖定。Textus 的網路 API 把一個請求限制在 60 秒內；它不提供單一請求的取消。
 
@@ -157,6 +157,7 @@ S3 可以在 **更多選項** 裡設定自訂端點（留空代表 AWS）、區�
 
 ## 更新紀錄
 
+- **0.13.0** - Sync through Qiniu Kodo: pick **Qiniu Kodo**, then your bucket's region from the list, and enter the bucket and an access key. As with the other services, two devices never sync into it at once. Thanks to @phonedu.
 - **0.12.1** - A new icon, in the same look as the other official plugins.
 - **0.12.0** - Nutstore works again: its HTTP 503 meant the account's quota (600 requests in 30 minutes) was spent, as a test on a real account showed. Cloud Sync now counts its requests per account and pauses before the quota, then goes on by itself when the half hour frees ("synced 420 of 1,300 files, continuing at 14:35"), so a big first sync proceeds in steps instead of failing; a block that comes anyway stops every request at once and is waited out. Syncs send about half the requests: about one per changed file plus one per folder (a first sync of 300 plain files: 321 instead of 628), one request at a time, 200 ms apart. **Plain files**, the new default for WebDAV and Nutstore connections, keeps the cloud folder as your files and folders, readable in Nutstore's web app and any other app; edits made there sync back, and a sync with nothing changed costs one listing. It has no end-to-end encryption or Cloud History. Existing connections keep their format; nothing is converted. **Recovery › Request log** records the requests a device sends (no names, keys or content) to copy into a bug report. A lock taken on WebDAV costs one request less.
 - **0.11.0** - A WebDAV or S3-compatible server can have a plain `http://` address, such as a NAS at home: a line under the address warns that the password and files then travel unencrypted. An `http://` address is never changed to `https://`, and a redirect from `https://` to `http://` is refused. `http://` addresses need Textus 1.4.9 or newer; an older Textus refuses them with a message, and `https://` addresses work as before.

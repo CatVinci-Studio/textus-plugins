@@ -1,6 +1,6 @@
 # Cloud-Sync
 
-Halten Sie einen Ordner auf Ihren Computern gleich, über Ihren eigenen S3-kompatiblen Speicher, WebDAV oder Nutstore, mit älteren Versionen in der Cloud und, wenn Sie möchten, verschlüsselt, bevor er ein Gerät verlässt.
+Halten Sie einen Ordner auf Ihren Computern gleich, über Ihren eigenen S3-kompatiblen Speicher, Qiniu Kodo, WebDAV oder Nutstore, mit älteren Versionen in der Cloud und, wenn Sie möchten, verschlüsselt, bevor er ein Gerät verlässt.
 
 Mit eingeschalteter Ende-zu-Ende-Verschlüsselung sieht der Speicherdienst weder den Inhalt Ihrer Dateien noch ihre Namen.
 Cloud-Sync braucht Textus 1.4.1 oder neuer.
@@ -263,7 +263,10 @@ neuen Cloud-Ordner, um das Passwort zu ändern.
 
 ## Unterbrochene Synchronisierung
 
-Eine Sperre in der Cloud lässt die Geräte nacheinander arbeiten. S3 nutzt `If-None-Match: *`; WebDAV nutzt einen
+Eine Sperre in der Cloud lässt die Geräte nacheinander arbeiten. S3 nutzt `If-None-Match: *`. Die S3-Adresse von Qiniu Kodo
+würde eine vorhandene Sperre überschreiben; Kodo legt sie deshalb über Qinius Upload-Host
+mit einem `insertOnly`-Token an, der eine zweite ablehnt (614); Lesen und Löschen laufen
+weiter über die S3-Adresse. WebDAV nutzt einen
 temporären Upload gefolgt von `MOVE` mit `Overwrite: F`, einschließlich der Antwort 409 von Nutstore
 für ein bestehendes Ziel. Der Verbindungstest prüft den Ausschluss,
 bevor eine Synchronisierung Daten des Arbeitsbereichs anfassen kann. Weder eine Listing-API noch ein unbegrenztes
@@ -332,6 +335,7 @@ aus Petrichor/Sylva angeregt; weder Go-Quellcode noch das PostgreSQL-Backup-Form
 
 ## Änderungen
 
+- **0.13.0** - Sync through Qiniu Kodo: pick **Qiniu Kodo**, then your bucket's region from the list, and enter the bucket and an access key. As with the other services, two devices never sync into it at once. Thanks to @phonedu.
 - **0.12.1** - A new icon, in the same look as the other official plugins.
 - **0.12.0** - Nutstore works again: its HTTP 503 meant the account's quota (600 requests in 30 minutes) was spent, as a test on a real account showed. Cloud Sync now counts its requests per account and pauses before the quota, then goes on by itself when the half hour frees ("synced 420 of 1,300 files, continuing at 14:35"), so a big first sync proceeds in steps instead of failing; a block that comes anyway stops every request at once and is waited out. Syncs send about half the requests: about one per changed file plus one per folder (a first sync of 300 plain files: 321 instead of 628), one request at a time, 200 ms apart. **Plain files**, the new default for WebDAV and Nutstore connections, keeps the cloud folder as your files and folders, readable in Nutstore's web app and any other app; edits made there sync back, and a sync with nothing changed costs one listing. It has no end-to-end encryption or Cloud History. Existing connections keep their format; nothing is converted. **Recovery › Request log** records the requests a device sends (no names, keys or content) to copy into a bug report. A lock taken on WebDAV costs one request less.
 - **0.11.0** - A WebDAV or S3-compatible server can have a plain `http://` address, such as a NAS at home: a line under the address warns that the password and files then travel unencrypted. An `http://` address is never changed to `https://`, and a redirect from `https://` to `http://` is refused. `http://` addresses need Textus 1.4.9 or newer; an older Textus refuses them with a message, and `https://` addresses work as before.

@@ -26,7 +26,7 @@ export const LAYOUTS = ["chunks", "plain"] as const;
 export type Layout = (typeof LAYOUTS)[number];
 
 export interface Config {
-  provider: "s3" | "webdav" | "nutstore";
+  provider: "s3" | "kodo" | "webdav" | "nutstore";
   /** Chosen with the connection; one saved before 0.12 is "chunks". */
   layout: Layout;
   endpoint: string;
