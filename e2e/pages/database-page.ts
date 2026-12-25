@@ -28,6 +28,10 @@ export const data = (n: number, spec: Record<string, unknown> = {}) => ({
   },
 });
 
+/** Columns of a width each, wider together than the page: tests of a table
+ *  that scrolls sideways. */
+export const WIDE = { widths: { name: 280, status: 200, owner: 200, due: 200, a: 200, b: 200, c: 200, e: 200 } };
+
 export const errors: string[] = [];
 export async function table(page: Page, n = 12, options: { inTab?: boolean; api?: "1.13" | "old"; app?: boolean } = {}, spec = {}) {
   errors.length = 0;

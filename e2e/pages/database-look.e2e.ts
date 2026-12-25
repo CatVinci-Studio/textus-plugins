@@ -22,7 +22,7 @@ const contentHeight = (page: Page) =>
   );
 const needsApp = () => test.skip(!appDir(), "needs the Textus app's checkout (TEXTUS_APP_DIR)");
 
-test("Notion's sizes: 14 px text, 33 px rows, a 32 px head, 6/8 px padding, 280 and 200 px columns", async ({ page }) => {
+test("Notion's sizes: 14 px text, 33 px rows, a 32 px head, 6/8 px padding", async ({ page }) => {
   needsApp();
   await table(page, 6, { app: true });
   const d = data(6);
@@ -38,8 +38,6 @@ test("Notion's sizes: 14 px text, 33 px rows, a 32 px head, 6/8 px padding, 280 
   for (const h of rows) near(h, 33);
   near((await rect(page, ".tx-table thead tr")).height, 32);
   expect(await style(page, ".tx-table td.cell-text", "padding")).toBe("6px 8px");
-  near((await rect(page, ".tx-table th[data-key='name']")).width, 280);
-  near((await rect(page, ".tx-table th[data-key='owner']")).width, 200);
   // The head's icons as tall as its text.
   near((await rect(page, ".tx-table th .tx-icon")).height, 14, 0.5);
   // Grid lines are the theme's hairlines.
@@ -103,12 +101,12 @@ test("the editor opens on the cell's text where it was: same font, same start, s
   }
 });
 
-test("a column's own width, kept in the base, wins over the 200 px default", async ({ page }) => {
+test("a column's own width, kept in the base, wins over the one that fits it", async ({ page }) => {
   needsApp();
   await table(page, 4, { app: true }, { widths: { owner: 320, name: 150 } });
   near((await rect(page, ".tx-table th[data-key='owner']")).width, 320);
   near((await rect(page, ".tx-table th[data-key='name']")).width, 150);
-  near((await rect(page, ".tx-table th[data-key='due']")).width, 200);
+  near((await rect(page, ".tx-table th[data-key='due']")).width, 100, 10);
 });
 
 test("a short block in a document: the filter's bubble shows whole, the block growing for it only while it is open", async ({ page }) => {

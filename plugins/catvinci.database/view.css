@@ -141,7 +141,7 @@ body.in-tab #bar {
   margin-right: var(--space-1);
 }
 
-/* Table: as wide as its columns, in #body, which scrolls both ways - so
+/* Table: as wide as its columns or the block, the wider, in #body, which scrolls both ways - so
    its head sticks at #body's top as the rows go by, and its titles at
    #body's left as the columns do, with nothing of the page's in play. */
 .tx-table-frame {
@@ -231,6 +231,15 @@ body.in-tab #bar {
   width: var(--space-8);
   padding: 0;
   text-align: center;
+}
+/* What the columns leave of the block: the head, the lines and the frame
+   go on to its right edge, the + staying after the last column. */
+.tx-table :is(th, td).plus {
+  border-right: none;
+}
+.tx-table :is(th, td).rest {
+  padding: 0;
+  cursor: default;
 }
 .tx-table td.cell,
 .tx-table td.title {

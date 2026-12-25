@@ -1,6 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 import { appDir, receive, sent } from "./page";
-import { cellOf, data, errors, sets, table } from "./database-page";
+import { cellOf, data, errors, sets, table, WIDE } from "./database-page";
 
 // catvinci.database's table as Notion's: a cell selected, then edited in a
 // field floated over it; moving by keys, blocks of cells, copy and paste,
@@ -344,7 +344,7 @@ test("a checkbox toggles by a click on it or Space; a select's menu opens on Ent
 
 test("a click on a cell partly out of sight selects it where it is: the rows don't scroll under the pointer", async ({ page }) => {
   await page.setViewportSize({ width: 700, height: 400 });
-  await table(page);
+  await table(page, 12, {}, WIDE);
   const due = cellOf(page, 1, "due");
   const box = (await due.boundingBox())!;
   expect(box.x + box.width).toBeGreaterThan(700);
@@ -408,8 +408,8 @@ test("only sorts: the folded button names only them", async ({ page }) => {
 test("the right edge fades a short way, and only when more than the empty + column is out of sight", async ({ page }) => {
   test.skip(!appDir(), "needs the Textus app's checkout (TEXTUS_APP_DIR): its fade");
   const mask = () => page.locator("#body").evaluate((b) => getComputedStyle(b).webkitMaskImage || getComputedStyle(b).maskImage);
-  const width = async () => page.locator(".tx-table-frame").evaluate((f) => (f as HTMLElement).offsetWidth);
-  await table(page, 4, { app: true });
+  const width = async () => page.locator(".tx-table-frame").evaluate((f) => (f as HTMLElement).offsetWidth - f.querySelector<HTMLElement>("th.rest")!.offsetWidth);
+  await table(page, 4, { app: true }, WIDE);
   const plus = await page.locator(".tx-table th.plus").evaluate((th) => (th as HTMLElement).offsetWidth);
   // Only the + column past the edge: "due", the last, whole and unfaded.
   await page.setViewportSize({ width: (await width()) - plus + 2, height: 400 });

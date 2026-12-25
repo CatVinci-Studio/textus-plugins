@@ -1,5 +1,5 @@
-// A database table's columns: a column's width dragged at its head's right
-// edge, and a column moved by its grip among the others. view.js makes
+// A database table's columns: each as wide as what it holds until its
+// width is dragged at its head's right edge, and a column moved by its grip among the others. view.js makes
 // them; loaded before it.
 window.databaseColumns = function (page) {
   "use strict";
@@ -14,14 +14,59 @@ window.databaseColumns = function (page) {
     }
   }
 
+  /** The widths found for the columns never dragged, in the head's own
+   *  text size, by column and type: found once, so nothing typed, sorted
+   *  or filtered moves a column. */
+  const fitted = new Map();
+  let fittedFor = "";
+  const fitKey = (key) => key + "\n" + (page.data.types[key] || "");
+  /** Each column of no width of its own as wide as its name and the values
+   *  drawn, within limits. All are measured in one layout, and only when
+   *  one is new to the page. */
+  function fitColumns() {
+    const table = document.querySelector(".tx-table");
+    if (!table) return;
+    const base = page.data.folder + "\n" + page.data.index;
+    if (base !== fittedFor) fitted.clear();
+    fittedFor = base;
+    const own = page.data.spec.widths || {};
+    const heads = [...table.querySelectorAll("th[data-key]")].filter((th) => !own[th.dataset.key]);
+    if (heads.some((th) => !fitted.has(fitKey(th.dataset.key)))) {
+      const em = parseFloat(getComputedStyle(heads[0]).fontSize);
+      table.classList.add("measuring");
+      const wide = heads.map((th) => th.offsetWidth);
+      table.classList.remove("measuring");
+      // Not on screen: measured when it is drawn next.
+      if (!wide.every(Boolean)) return;
+      heads.forEach((th, i) => {
+        const key = fitKey(th.dataset.key);
+        if (!fitted.has(key)) fitted.set(key, Math.round(Math.min(MOST * em, Math.max(LEAST * em, wide[i] + 1))) / em);
+      });
+    }
+    for (const th of heads) {
+      const width = fitted.get(fitKey(th.dataset.key));
+      th.style.width = width + "em";
+      // A name longer than the widest column is cut short.
+      th.classList.toggle("sized", width > MOST - 0.1);
+    }
+    // No values to go by yet: found again once there are.
+    if (!page.data.rows.length) fitted.clear();
+  }
+  // 100 and 320 px in 14 px text.
+  const LEAST = 100 / 14;
+  const MOST = 320 / 14;
+
   /** The handle at a column head's right edge: dragged, the column's width,
-   *  kept in the base (columnSize); a double click, back to where it started. */
+   *  kept in the base (columnSize); a double click, back to what it
+   *  holds. */
   function resizer(key) {
     const handle = el("span", { class: "col-resize", "aria-label": s("columnWidth") });
     handle.addEventListener("click", (e) => e.stopPropagation());
     handle.addEventListener("dblclick", (e) => {
       e.stopPropagation();
-      setSpec({ width: { key: key, px: 0 } });
+      fitted.delete(fitKey(key));
+      if ((page.data.spec.widths || {})[key]) setSpec({ width: { key: key, px: 0 } });
+      else fitColumns();
     });
     // Not the column's own drag by its head.
     handle.addEventListener("pointerdown", (e) => e.stopPropagation());
@@ -129,5 +174,5 @@ window.databaseColumns = function (page) {
     body.style.scrollPaddingTop = head ? head.offsetHeight + "px" : "";
   }
 
-  return { sizeColumn, resizer, moveColumn, frozen, isFrozen, placeFrozen };
+  return { sizeColumn, fitColumns, resizer, moveColumn, frozen, isFrozen, placeFrozen };
 };
