@@ -121,7 +121,8 @@ test("a swipe that scrolls the rows is held in them to its end; at rest at the t
   const body = page.locator("#body");
   const held = () => body.evaluate((b) => getComputedStyle(b).overscrollBehaviorY);
   const to = (y: number) => body.evaluate((b, y) => b.scrollTo(b.scrollLeft, y < 0 ? b.scrollHeight : y), y);
-  expect(await held()).toBe("auto");
+  // The setup's own scrolling has come to rest.
+  await expect.poll(held).toBe("auto");
   await to(200);
   await expect.poll(held).toBe("contain");
   // Between its ends it stays so.
