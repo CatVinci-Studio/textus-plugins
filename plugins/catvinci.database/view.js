@@ -361,6 +361,7 @@
     body.toggleAttribute("data-cut", hidden > (plus ? plus.offsetWidth : 0) + 1);
   }
   $("body").addEventListener("scroll", markCut, { passive: true });
+  window.databaseScrollHold($("body"));
   const cutWatch = typeof ResizeObserver === "function" ? new ResizeObserver(() => (markCut(), placeFrozen())) : null;
   /** Read again as the scroller or the table changes width. */
   function watchCut() {

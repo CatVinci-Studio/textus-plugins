@@ -115,3 +115,31 @@ test("a value that takes its row out of the view's filter: the table drawn again
   await answer();
   expect(await where()).toEqual({ ...at, rel: "Tasks/Task 102.md" });
 });
+
+test("a swipe that scrolls the rows is held in them to its end; at rest at the top or end the next one is the document's", async ({ page }) => {
+  await scene(page, []);
+  const body = page.locator("#body");
+  const held = () => body.evaluate((b) => getComputedStyle(b).overscrollBehaviorY);
+  const to = (y: number) => body.evaluate((b, y) => b.scrollTo(b.scrollLeft, y < 0 ? b.scrollHeight : y), y);
+  expect(await held()).toBe("auto");
+  await to(200);
+  await expect.poll(held).toBe("contain");
+  // Between its ends it stays so.
+  await page.waitForTimeout(400);
+  expect(await held()).toBe("contain");
+  // Arrived at the end, the momentum's steps still come: held till they stop.
+  await to(-1);
+  const during = await body.evaluate(async (b) => {
+    const seen: string[] = [];
+    for (let i = 0; i < 12; i++) {
+      b.dispatchEvent(new WheelEvent("wheel", { deltaY: 10, bubbles: true }));
+      await new Promise((done) => setTimeout(done, 50));
+      seen.push(getComputedStyle(b).overscrollBehaviorY);
+    }
+    return seen;
+  });
+  expect([...new Set(during)]).toEqual(["contain"]);
+  await expect.poll(held).toBe("auto");
+  await to(0);
+  await expect.poll(held).toBe("auto");
+});
