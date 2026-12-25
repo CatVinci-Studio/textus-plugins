@@ -20,20 +20,32 @@ html:not([data-window-chrome="mobile"]) #views {
   --text-footnote: var(--text-list);
 }
 
-/* Dense, as a database reads: every column one width, the title's wider,
-   whatever the block's width or the values; the block scrolls sideways
-   when they don't fit. A column dragged wider keeps its own width (on its
-   cells). A table of no width of its own is laid out by its head alone:
-   the columns' widths, not shared out across the block. Notion's sizes at
-   Medium: a column 200 px, the title's 280, a line of text 20 px with 6 px
+/* Dense, as a database reads: each column as wide as what it holds
+   (columns.js, fitColumns) or as it was dragged, whatever the block's
+   width; the block scrolls sideways when they don't fit. The table is laid
+   out by its head alone, and the last, empty column (.rest) takes what is
+   left of the block, so the others never share it out. Notion's sizes at
+   Medium: a line of text 20 px with 6 px
    above and below it and 8 px at its sides - a row 33 px with its hairline,
    the head 32. */
 .tx-table {
   --cell-x: var(--space-2);
   --cell-y: calc(var(--space-1) + 2px);
   --cell-line: calc(var(--text-list) + var(--cell-y));
-  width: 0;
+  /* #body's width inside the frame's lines; the columns' when wider. */
+  width: calc(100cqi - 2px);
   table-layout: fixed;
+}
+/* For one layout: each column as wide as it wants to be. */
+.tx-table.measuring {
+  width: max-content;
+  table-layout: auto;
+}
+.tx-table.measuring th[data-key] {
+  width: auto !important;
+}
+.tx-table.measuring tbody tr:not([data-rel]) {
+  display: none;
 }
 .tx-table :is(th, td) {
   height: auto;
@@ -52,6 +64,9 @@ html:not([data-window-chrome="mobile"]) #views {
 }
 .tx-table th.plus {
   width: var(--space-8);
+}
+.tx-table th.rest {
+  width: auto;
 }
 /* The icons a line tall, centred on the head's name. */
 .tx-table th .tx-icon {

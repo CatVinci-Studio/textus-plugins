@@ -27,9 +27,10 @@ window.databaseTable = function (page) {
       return node;
     };
     const head = el("tr", null, th("name"), data.columns.map(th),
-      el("th", { class: "plus", tabindex: "0", "aria-label": s("newProperty"), onclick: (e) => page.addColumnMenu(e.currentTarget) }, icon("plus")));
+      el("th", { class: "plus", tabindex: "0", "aria-label": s("newProperty"), onclick: (e) => page.addColumnMenu(e.currentTarget) }, icon("plus")),
+      el("th", { class: "rest", "aria-hidden": "true" }));
     const rows = page.capped(data.rows).map(bodyRow);
-    const span = String(data.columns.length + 2);
+    const span = String(data.columns.length + 3);
     const more = moreRow();
     // New where the row it makes will be: after the last one shown.
     const tail = [
@@ -42,11 +43,11 @@ window.databaseTable = function (page) {
   }
 
   const bodyRow = (row, i) =>
-    el("tr", { "data-rel": row.rel }, titleCell(row, i === 0), page.data.columns.map((key) => fill(el("td"), row, key)), el("td", { class: "plus" }));
+    el("tr", { "data-rel": row.rel }, titleCell(row, i === 0), page.data.columns.map((key) => fill(el("td"), row, key)), el("td", { class: "plus" }), el("td", { class: "rest" }));
   /** What stands for the rows not drawn, if any. */
   function moreRow() {
     const more = page.moreMark(page.data.rows);
-    return more && el("tr", { class: "more-row" }, el("td", { colspan: String(page.data.columns.length + 2) }, more));
+    return more && el("tr", { class: "more-row" }, el("td", { colspan: String(page.data.columns.length + 3) }, more));
   }
   /** The rows let through since the table was drawn, added at its end: those
    *  there are left as they are. */
@@ -199,7 +200,7 @@ window.databaseTable = function (page) {
     const button = el("button", { type: "button", class: "tx-button small new" }, icon("plus"), s("add"));
     button.addEventListener("click", () => {
       const title = el("td", { class: "title" });
-      const draft = el("tr", { class: "draft-row" }, title, page.data.columns.map((key) => el("td", { class: "cell", "data-key": key })), el("td", { class: "plus" }));
+      const draft = el("tr", { class: "draft-row" }, title, page.data.columns.map((key) => el("td", { class: "cell", "data-key": key })), el("td", { class: "plus" }), el("td", { class: "rest" }));
       button.closest("tr").replaceWith(draft);
       page.editInline(title, "", "text", (text) => post({ type: "add", folder: page.data.folder, props: {}, title: text }));
       title.querySelector("input").placeholder = s("untitled");

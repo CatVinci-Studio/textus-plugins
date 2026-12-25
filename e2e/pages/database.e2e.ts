@@ -1,6 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
-import { receive, sent } from "./page";
-import { cellOf, data, errors, sets, table } from "./database-page";
+import { appDir, receive, sent } from "./page";
+import { cellOf, data, errors, sets, table, WIDE } from "./database-page";
 
 // catvinci.database's table, as a ```base block's page in a document (or
 // a .base file's tab): its cells edited in place, how many rows it shows,
@@ -267,10 +267,10 @@ test("Show N more past a limit goes on as the rows are scrolled to", async ({ pa
 test("a table tells Textus how wide its columns are, and again as a column widens", async ({ page }) => {
   await table(page);
   const widths = async () => (await sent(page)).filter((m: any) => "contentWidth" in m).map((m: any) => m.contentWidth);
-  const frame = await page.locator(".tx-table-frame").evaluate((f) => (f as HTMLElement).offsetWidth);
+  const frame = await page.locator(".tx-table-frame").evaluate((f) => (f as HTMLElement).offsetWidth - f.querySelector<HTMLElement>("th.rest")!.offsetWidth);
   await expect.poll(widths).toContain(frame);
   await page.locator(".tx-table th[data-key='owner']").evaluate((th) => {
-    for (const c of document.querySelectorAll("[data-key='owner']")) (c as HTMLElement).style.width = (c as HTMLElement).style.minWidth = "400px";
+    for (const c of document.querySelectorAll("[data-key='owner']")) (c as HTMLElement).style.width = (c as HTMLElement).style.minWidth = "1000px";
     void th;
   });
   await expect.poll(async () => (await widths()).at(-1)).toBeGreaterThan(frame);
@@ -338,7 +338,7 @@ const pageScrollsSideways = (page: Page) =>
 
 test("a wide table scrolls in its own scroller: the bar never moves and the page never scrolls sideways", async ({ page }) => {
   await page.setViewportSize({ width: 600, height: 500 });
-  await table(page);
+  await table(page, 12, {}, WIDE);
   const bar = await barBoxes(page);
   const status = (await cellOf(page, 0, "status").boundingBox())!;
   const most = await page.evaluate(() => {
@@ -376,15 +376,16 @@ test("the page never scrolls sideways, at any width, wide table or narrow", asyn
 
 test("on a phone's narrow block the titles scroll with the rest, or they'd be all there is", async ({ page }) => {
   await page.setViewportSize({ width: 360, height: 500 });
-  await table(page);
+  await table(page, 12, {}, WIDE);
   await scroller(page, 200);
   expect((await page.locator(".tx-table td.title").first().boundingBox())!.x).toBeLessThan(-100);
 });
 
 test("the width a table asks for is its columns', whatever the frame's width", async ({ page }) => {
-  await table(page, 3);
+  // With Textus's own table lines where its checkout is there.
+  await table(page, 3, { app: !!appDir() });
   const widths = async () => (await sent(page)).filter((m: any) => "contentWidth" in m).map((m: any) => m.contentWidth);
-  const frame = await page.locator(".tx-table-frame").evaluate((f) => (f as HTMLElement).offsetWidth);
+  const frame = await page.locator(".tx-table-frame").evaluate((f) => (f as HTMLElement).offsetWidth - f.querySelector<HTMLElement>("th.rest")!.offsetWidth);
   for (const width of [900, 700, 380, 1200, 500]) {
     await page.setViewportSize({ width, height: 500 });
     await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));

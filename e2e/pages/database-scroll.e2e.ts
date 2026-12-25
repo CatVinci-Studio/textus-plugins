@@ -1,6 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 import { receive } from "./page";
-import { cellOf, data, errors } from "./database-page";
+import { cellOf, data, errors, WIDE } from "./database-page";
 import { table } from "./database-page";
 
 // catvinci.database's table, scrolled down and sideways in a block held to
@@ -20,7 +20,7 @@ type Row = { rel: string; name: string; props: Record<string, unknown> };
  *  each change the page asks for. */
 async function scene(page: Page, sort: { key: string; desc: boolean }[], filters: unknown[] = []) {
   await page.setViewportSize({ width: 900, height: 700 });
-  const spec = { sort, filters, limit: N };
+  const spec = { sort, filters, limit: N, ...WIDE };
   await table(page, 5, {}, spec);
   await page.evaluate(() => document.documentElement.style.setProperty("--block-max-height", "420px"));
   const notes: Row[] = data(N).data.rows.map((r, i) => ({ ...r, props: { ...r.props, owner: "N" + String(i).padStart(3, "0"), ...Object.fromEntries(EXTRA.map((k) => [k, k])) } }));

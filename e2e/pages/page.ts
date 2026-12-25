@@ -108,7 +108,7 @@ function apiStub(strings: Record<string, string>, version: string) {
       return { date: iso, day: d.getDate(), inMonth: d.getMonth() === month, today: iso === today };
     });
   };
-  w.textus = { monthDays, resizeHandle() {}, drag: { reorder() {} } };
+  w.textus = { monthDays, resizeHandle(handle: any, options: unknown) { handle.__resize = options; }, drag: { reorder() {} } };
 }
 
 export async function open(page: Page, plugin: string, file: string, options?: Parameters<typeof html>[2]) {

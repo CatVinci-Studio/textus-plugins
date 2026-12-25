@@ -1,6 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 import { receive, sent } from "./page";
-import { cellOf, data, errors, table } from "./database-page";
+import { cellOf, data, errors, table, WIDE } from "./database-page";
 
 // catvinci.database's frozen columns, as Notion's "Freeze up to column":
 // the title alone by default; a column's menu freezes the columns up to it
@@ -12,7 +12,7 @@ test.afterEach(() => expect(errors).toEqual([]));
 
 const KEYS = ["status", "owner", "due", "a", "b", "c", "e"];
 const wide = (freeze: number | null, n = 40) => {
-  const d = data(n, { freeze, limit: n });
+  const d = data(n, { freeze, limit: n, ...WIDE });
   d.data.columns = d.data.keys = KEYS;
   Object.assign(d.data.types, { a: "text", b: "text", c: "text", e: "text" });
   d.data.rows.forEach((r) => Object.assign(r.props, { a: "a", b: "b", c: "c", e: "e" }));

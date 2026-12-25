@@ -158,7 +158,7 @@
   }
 
   // ------------------------------------------------------------- table
-  const { sizeColumn, resizer, moveColumn, frozen, isFrozen, placeFrozen } = databaseColumns({
+  const { sizeColumn, fitColumns, resizer, moveColumn, frozen, isFrozen, placeFrozen } = databaseColumns({
     el, s, setSpec, render,
     get data() {
       return data;
@@ -343,6 +343,7 @@
     const x = body.scrollLeft;
     const y = body.scrollTop;
     drawBody();
+    fitColumns();
     if (same && (body.scrollLeft !== x || body.scrollTop !== y)) body.scrollTo(x, y);
     drawn = data;
     watchWidth();
@@ -411,15 +412,16 @@
     body.replaceChildren(draw());
   }
 
-  // A table as wide as its columns (Textus 1.13): the block grows or
-  // shrinks to it, up to the page's right edge, so the bar's end is the
-  // table's. Its columns alone say how wide: never the frame, its zoom or
-  // the bar's fit, which follow from it. Other views, and older Textus,
+  // A table asks for its columns' width (Textus 1.13): the block grows to
+  // it, up to the page's right edge. Its columns alone say how wide: never
+  // the rest of the row after them, the frame, its zoom or the bar's fit,
+  // which follow from it. Other views, and older Textus,
   // keep the text's width.
   const widthWatch = api.setContentWidth && typeof ResizeObserver === "function" ? new ResizeObserver(() => tellWidth()) : null;
   function tellWidth() {
     const frame = document.querySelector(".tx-table-frame");
-    api.setContentWidth(frame && !inTab() ? frame.offsetWidth : null);
+    const rest = frame && frame.querySelector("th.rest");
+    api.setContentWidth(frame && !inTab() ? frame.offsetWidth - rest.offsetWidth : null);
   }
   function watchWidth() {
     if (!widthWatch) return;
