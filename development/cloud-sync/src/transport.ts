@@ -1,5 +1,6 @@
 import { hash } from "./content";
 import { FolderMap, listFolder, parentOf, tagOf } from "./folders";
+import { multipart, uploadToken } from "./kodo";
 import { providers, relativePath } from "./config";
 import {
   Requester,
@@ -44,7 +45,7 @@ export class RemoteStore implements ObjectStore {
   readonly dav: boolean;
   constructor(
     readonly config: Config,
-    credentials: Credentials,
+    private credentials: Credentials,
     fetch: Fetch,
     sleep: (ms: number) => Promise<unknown> = pause,
     options: StoreOptions = {},
@@ -250,26 +251,31 @@ export class RemoteStore implements ObjectStore {
     return false;
   }
   async create(key: string, bytes: Uint8Array): Promise<boolean> {
-    if (!this.dav) {
-      // Sent again after no answer, a refusal may be to our own first try.
-      let resent = false;
-      const res = await this.request(
-        "PUT",
-        this.target(key),
-        bytes,
-        { "If-None-Match": "*" },
-        { unsure: () => (resent = true) },
-      );
-      if (res.status === 412) {
-        if (!resent) return false;
-        const there = await this.get(key);
-        return !!there && (await hash(there)) === (await hash(bytes));
-      }
-      require(res);
-      return true;
-    }
-    // Nutstore supports atomic MOVE with Overwrite:F, including its 409
-    // DuplicateName response; a conditional PUT is not portable across DAV servers.
+    const how = providers[this.config.provider].create;
+    if (how === "upload") return this.upload(key, bytes);
+    if (how === "move") return this.move(key, bytes);
+    // Sent again after no answer, a refusal may be to our own first try.
+    let resent = false;
+    const res = await this.request(
+      "PUT",
+      this.target(key),
+      bytes,
+      { "If-None-Match": "*" },
+      { unsure: () => (resent = true) },
+    );
+    if (res.status === 412) return resent && this.holds(key, bytes);
+    require(res);
+    return true;
+  }
+  /** Whether `key` holds `bytes`: a refused create, sent again, was ours. */
+  private async holds(key: string, bytes: Uint8Array): Promise<boolean> {
+    const there = await this.get(key);
+    return !!there && (await hash(there)) === (await hash(bytes));
+  }
+  /** Nutstore supports atomic MOVE with Overwrite:F, including its 409
+   *  DuplicateName response; a conditional PUT is not portable across DAV
+   *  servers. */
+  private async move(key: string, bytes: Uint8Array): Promise<boolean> {
     const temporary = `${key}.tmp-${crypto.randomUUID()}`;
     await this.put(temporary, bytes);
     let moved = false;
@@ -289,6 +295,34 @@ export class RemoteStore implements ObjectStore {
       // Moved, it is gone already: no request for it.
       if (!moved) await this.remove(temporary).catch(() => {});
     }
+  }
+  /** Qiniu's S3 address writes over a file that is there; its upload host,
+   *  with an insert-only token, refuses (614). 400 is the wrong region,
+   *  631 a bucket that isn't there. */
+  private async upload(key: string, bytes: Uint8Array): Promise<boolean> {
+    const { provider, region, bucket } = this.config;
+    if (!relativePath(key)) throw new SyncError("invalidPath");
+    const name = `${this.config.prefix}/${key}`;
+    const token = await uploadToken(
+      this.credentials.account,
+      this.credentials.secret,
+      bucket,
+      name,
+      Math.floor(this.now() / 1000) + 3600,
+    );
+    const boundary = `textus${crypto.randomUUID().replace(/-/g, "")}`;
+    let resent = false;
+    const res = await this.request(
+      "POST",
+      `https://${providers[provider].regions?.[region]}/`,
+      multipart(boundary, token, name, bytes),
+      { "Content-Type": `multipart/form-data; boundary=${boundary}` },
+      { repeat: true, signed: false, unsure: () => (resent = true) },
+    );
+    if (res.status === 614) return resent && this.holds(key, bytes);
+    if ([400, 631].includes(res.status)) throw new SyncError("invalidConfig");
+    require(res);
+    return true;
   }
   async remove(key: string): Promise<void> {
     const res = await this.request(

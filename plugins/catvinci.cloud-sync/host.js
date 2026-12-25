@@ -108,11 +108,80 @@ var PARALLEL = [1, 2, 4, 8, 16, 32];
 var MAX_FILE_MIB = [8, 16, 32, 64, 128];
 
 // development/cloud-sync/src/config.ts
+var S3_SIGN_IN = ["accountS3", "secretS3"];
+var S3_PACE = { concurrent: 32, gap: 0, busyWait: 500, busyTries: 4 };
+var providers = {
+  s3: {
+    transport: "s3",
+    endpoint: "https://s3.{region}.amazonaws.com",
+    create: "conditional",
+    fields: ["endpoint", "bucket", "region", "token", "pathStyle"],
+    region: "us-east-1",
+    signIn: S3_SIGN_IN,
+    saveGap: 0,
+    parallel: 8,
+    plainHttp: true,
+    layout: "chunks",
+    safeWrite: false,
+    pace: S3_PACE
+  },
+  kodo: {
+    transport: "s3",
+    endpoint: "https://s3.{region}.qiniucs.com",
+    create: "upload",
+    fields: ["bucket", "region"],
+    regions: {
+      "cn-east-1": "up-z0.qiniup.com",
+      "cn-east-2": "up-cn-east-2.qiniup.com",
+      "cn-north-1": "up-z1.qiniup.com",
+      "cn-south-1": "up-z2.qiniup.com",
+      "us-north-1": "up-na0.qiniup.com",
+      "ap-southeast-1": "up-as0.qiniup.com",
+      "ap-southeast-2": "up-ap-southeast-2.qiniup.com",
+      "ap-southeast-3": "up-ap-southeast-3.qiniup.com"
+    },
+    signIn: S3_SIGN_IN,
+    saveGap: 0,
+    parallel: 8,
+    plainHttp: false,
+    layout: "chunks",
+    safeWrite: false,
+    pace: S3_PACE
+  },
+  webdav: {
+    transport: "dav",
+    endpoint: "",
+    create: "move",
+    fields: ["endpoint"],
+    signIn: ["accountDav", "secretDav"],
+    saveGap: 0,
+    parallel: 4,
+    plainHttp: true,
+    layout: "plain",
+    safeWrite: true,
+    pace: { concurrent: 8, gap: 0, busyWait: 500, busyTries: 4 }
+  },
+  nutstore: {
+    transport: "dav",
+    endpoint: "https://dav.jianguoyun.com/dav",
+    create: "move",
+    fields: [],
+    signIn: ["accountNutstore", "secretNutstore"],
+    help: "nutstoreHelp",
+    saveGap: 3,
+    parallel: 2,
+    plainHttp: false,
+    layout: "plain",
+    safeWrite: false,
+    pace: { concurrent: 1, gap: 200, busyWait: 3e4, busyTries: 2 },
+    quota: { limit: 550, stopAt: 480, resumeBelow: 150 }
+  }
+};
 var defaults = {
   provider: "s3",
   layout: "chunks",
   endpoint: "",
-  region: "us-east-1",
+  region: providers.s3.region,
   bucket: "",
   prefix: "textus/my-workspace",
   pathStyle: true,
@@ -126,39 +195,6 @@ var defaults = {
   keepDays: 90,
   parallel: 8,
   maxFileMiB: 128
-};
-var providers = {
-  s3: {
-    transport: "s3",
-    endpoint: "",
-    saveGap: 0,
-    parallel: 8,
-    plainHttp: true,
-    layout: "chunks",
-    safeWrite: false,
-    pace: { concurrent: 32, gap: 0, busyWait: 500, busyTries: 4 }
-  },
-  webdav: {
-    transport: "dav",
-    endpoint: "",
-    saveGap: 0,
-    parallel: 4,
-    plainHttp: true,
-    layout: "plain",
-    safeWrite: true,
-    pace: { concurrent: 8, gap: 0, busyWait: 500, busyTries: 4 }
-  },
-  nutstore: {
-    transport: "dav",
-    endpoint: "https://dav.jianguoyun.com/dav",
-    saveGap: 3,
-    parallel: 2,
-    plainHttp: false,
-    layout: "plain",
-    safeWrite: false,
-    pace: { concurrent: 1, gap: 200, busyWait: 3e4, busyTries: 2 },
-    quota: { limit: 550, stopAt: 480, resumeBelow: 150 }
-  }
 };
 var unencrypted = (endpoint) => /^http:\/\//i.test(endpoint.trim());
 var PLAIN_HTTP_FROM = [1, 4, 9];
@@ -187,20 +223,18 @@ function normalizeConfig(input, device = deviceOf()) {
     throw new SyncError("invalidConfig");
   c.prefix = String(c.prefix).trim().replace(/^\/+|\/+$/g, "");
   if (!relativePath(c.prefix)) throw new SyncError("invalidPrefix");
-  c.region = String(c.region).trim() || "us-east-1";
-  if (!/^[a-z0-9-]+$/.test(c.region)) throw new SyncError("invalidConfig");
-  c.bucket = String(c.bucket).trim();
   const spec = providers[c.provider];
-  c.endpoint = (spec.endpoint || String(c.endpoint).trim()).replace(/\/+$/, "");
-  if (spec.transport === "s3") {
-    if (!/^[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]$/.test(c.bucket) || c.bucket.includes(".."))
-      throw new SyncError("invalidBucket");
-    c.endpoint || (c.endpoint = `https://s3.${c.region}.amazonaws.com`);
-  } else {
-    c.region = "";
-    c.bucket = "";
-    c.pathStyle = false;
-  }
+  const shows = (field2) => spec.fields.includes(field2);
+  c.region = shows("region") ? String(c.region).trim() || (spec.region ?? "") : "";
+  if (spec.regions && !Object.hasOwn(spec.regions, c.region))
+    throw new SyncError("regionRequired");
+  if (shows("region") && !/^[a-z0-9-]+$/.test(c.region))
+    throw new SyncError("invalidConfig");
+  c.bucket = shows("bucket") ? String(c.bucket).trim() : "";
+  if (shows("bucket") && (!/^[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]$/.test(c.bucket) || c.bucket.includes("..")))
+    throw new SyncError("invalidBucket");
+  c.endpoint = (shows("endpoint") && String(c.endpoint).trim() || spec.endpoint.replace("{region}", c.region)).replace(/\/+$/, "");
+  c.pathStyle = shows("pathStyle") ? c.pathStyle !== false : spec.transport === "s3";
   let url;
   try {
     url = new URL(c.endpoint);
@@ -219,7 +253,6 @@ function normalizeConfig(input, device = deviceOf()) {
   }))
     throw new SyncError("invalidEndpoint");
   c.endpoint = url.toString().replace(/\/+$/, "");
-  c.pathStyle = c.pathStyle !== false;
   c.automatic = c.automatic === true;
   c.exclude = String(c.exclude ?? "").slice(0, 2e4);
   c.gitignore = c.gitignore === true;
@@ -1473,7 +1506,7 @@ var Settings = class {
     if (account !== previous.account && !incoming.secret)
       throw new SyncError("credentialsRequired");
     const syncPassword = String(incoming.syncPassword ?? "") || previous.syncPassword || "";
-    const sessionToken = String(incoming.sessionToken ?? "") || (incoming.secret ? "" : previous.sessionToken);
+    const sessionToken = providers[config.provider].fields.includes("token") ? String(incoming.sessionToken ?? "") || (incoming.secret ? "" : previous.sessionToken) : "";
     if (config.encrypt) {
       validatePassword(syncPassword);
       if ((incoming.syncPassword || incoming.confirmPassword) && incoming.syncPassword !== incoming.confirmPassword)
@@ -2036,13 +2069,17 @@ var Requester = class {
    *  and after no clear answer if `repeat` (not a MOVE, nor the lock's
    *  DELETE: done the first time, a second could take another device's
    *  lock). Still busy after that: the sync stops ("serviceBusy"). */
-  async send(method, url, body, extra = {}, { repeat = REPEATABLE.has(method), unsure } = {}) {
+  async send(method, url, body, extra = {}, {
+    repeat = REPEATABLE.has(method),
+    unsure,
+    signed = true
+  } = {}) {
     let busyCount = 0;
     if (this.gaveUp) throw this.gaveUp;
     for (let attempt = 0; ; attempt++) {
       const quiet = this.quietUntil - this.clock();
       if (quiet > 0) await this.sleep(quiet);
-      const headers = await this.headers(method, url, body, extra);
+      const headers = signed ? await this.headers(method, url, body, extra) : { ...extra };
       try {
         this.budget?.take();
       } catch (error) {
@@ -2346,10 +2383,80 @@ function childName(base, item) {
   return name && !name.includes("/") ? name : null;
 }
 
+// development/cloud-sync/src/kodo.ts
+var base64url = (bytes) => {
+  let binary = "";
+  for (const byte of bytes) binary += String.fromCharCode(byte);
+  return btoa(binary).replace(/\+/g, "-").replace(/\//g, "_");
+};
+function encodePolicy(policy) {
+  return base64url(new TextEncoder().encode(policy));
+}
+function putPolicy(bucket, key, deadline) {
+  return JSON.stringify({
+    scope: `${bucket}:${key}`,
+    deadline,
+    insertOnly: 1
+  });
+}
+async function signEncodedPolicy(secretKey, encodedPolicy) {
+  const key = await crypto.subtle.importKey(
+    "raw",
+    new TextEncoder().encode(secretKey),
+    { name: "HMAC", hash: "SHA-1" },
+    false,
+    ["sign"]
+  );
+  const signature = await crypto.subtle.sign(
+    "HMAC",
+    key,
+    new TextEncoder().encode(encodedPolicy)
+  );
+  return base64url(new Uint8Array(signature));
+}
+async function uploadToken(accessKey, secretKey, bucket, key, deadline) {
+  const encoded = encodePolicy(putPolicy(bucket, key, deadline));
+  return `${accessKey}:${await signEncodedPolicy(secretKey, encoded)}:${encoded}`;
+}
+function multipart(boundary, token, key, bytes) {
+  const encoder3 = new TextEncoder();
+  const parts = [];
+  const field2 = (name, value) => encoder3.encode(
+    `--${boundary}\r
+Content-Disposition: form-data; name="${name}"\r
+\r
+${value}\r
+`
+  );
+  parts.push(field2("token", token), field2("key", key));
+  parts.push(
+    encoder3.encode(
+      `--${boundary}\r
+Content-Disposition: form-data; name="file"; filename="blob"\r
+Content-Type: application/octet-stream\r
+\r
+`
+    ),
+    bytes,
+    encoder3.encode(`\r
+--${boundary}--\r
+`)
+  );
+  const total = parts.reduce((sum, part) => sum + part.length, 0);
+  const body = new Uint8Array(total);
+  let offset = 0;
+  for (const part of parts) {
+    body.set(part, offset);
+    offset += part.length;
+  }
+  return body;
+}
+
 // development/cloud-sync/src/transport.ts
 var RemoteStore = class {
   constructor(config, credentials, fetch2, sleep = pause, options = {}) {
     this.config = config;
+    this.credentials = credentials;
     __publicField(this, "dirs", /* @__PURE__ */ new Map());
     /** What this run knows of the folders there (WebDAV). */
     __publicField(this, "folders", new FolderMap());
@@ -2531,23 +2638,30 @@ var RemoteStore = class {
     return false;
   }
   async create(key, bytes) {
-    if (!this.dav) {
-      let resent = false;
-      const res = await this.request(
-        "PUT",
-        this.target(key),
-        bytes,
-        { "If-None-Match": "*" },
-        { unsure: () => resent = true }
-      );
-      if (res.status === 412) {
-        if (!resent) return false;
-        const there = await this.get(key);
-        return !!there && await hash(there) === await hash(bytes);
-      }
-      require2(res);
-      return true;
-    }
+    const how = providers[this.config.provider].create;
+    if (how === "upload") return this.upload(key, bytes);
+    if (how === "move") return this.move(key, bytes);
+    let resent = false;
+    const res = await this.request(
+      "PUT",
+      this.target(key),
+      bytes,
+      { "If-None-Match": "*" },
+      { unsure: () => resent = true }
+    );
+    if (res.status === 412) return resent && this.holds(key, bytes);
+    require2(res);
+    return true;
+  }
+  /** Whether `key` holds `bytes`: a refused create, sent again, was ours. */
+  async holds(key, bytes) {
+    const there = await this.get(key);
+    return !!there && await hash(there) === await hash(bytes);
+  }
+  /** Nutstore supports atomic MOVE with Overwrite:F, including its 409
+   *  DuplicateName response; a conditional PUT is not portable across DAV
+   *  servers. */
+  async move(key, bytes) {
     const temporary = `${key}.tmp-${crypto.randomUUID()}`;
     await this.put(temporary, bytes);
     let moved = false;
@@ -2567,6 +2681,34 @@ var RemoteStore = class {
       if (!moved) await this.remove(temporary).catch(() => {
       });
     }
+  }
+  /** Qiniu's S3 address writes over a file that is there; its upload host,
+   *  with an insert-only token, refuses (614). 400 is the wrong region,
+   *  631 a bucket that isn't there. */
+  async upload(key, bytes) {
+    const { provider, region, bucket } = this.config;
+    if (!relativePath(key)) throw new SyncError("invalidPath");
+    const name = `${this.config.prefix}/${key}`;
+    const token = await uploadToken(
+      this.credentials.account,
+      this.credentials.secret,
+      bucket,
+      name,
+      Math.floor(this.now() / 1e3) + 3600
+    );
+    const boundary = `textus${crypto.randomUUID().replace(/-/g, "")}`;
+    let resent = false;
+    const res = await this.request(
+      "POST",
+      `https://${providers[provider].regions?.[region]}/`,
+      multipart(boundary, token, name, bytes),
+      { "Content-Type": `multipart/form-data; boundary=${boundary}` },
+      { repeat: true, signed: false, unsure: () => resent = true }
+    );
+    if (res.status === 614) return resent && this.holds(key, bytes);
+    if ([400, 631].includes(res.status)) throw new SyncError("invalidConfig");
+    require2(res);
+    return true;
   }
   async remove(key) {
     const res = await this.request(

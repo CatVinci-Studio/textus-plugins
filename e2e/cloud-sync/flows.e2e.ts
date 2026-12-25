@@ -13,7 +13,7 @@ import {
   syncPassword,
 } from "./harness";
 
-for (const provider of ["s3", "webdav", "nutstore"] as const) {
+for (const provider of ["s3", "kodo", "webdav", "nutstore"] as const) {
   test(`${provider}: the packaged plugin saves secrets, connects, and syncs through Textus's sandbox`, async ({
     page,
   }) => {
@@ -111,9 +111,8 @@ test("configuration errors preserve input and Chinese UI fits narrow and dark vi
   );
   await pickProvider(page, "nutstore", "zh");
   await pickLayout(page, "chunks", "zh");
-  await expect(panel.locator("#endpoint")).toHaveValue(
-    "https://dav.jianguoyun.com/dav",
-  );
+  // Nutstore's address is its own: not asked for.
+  await expect(panel.locator("#endpoint-field")).toBeHidden();
   await panel.locator("#account").fill("fixture-account");
   await panel.locator("#secret").fill("fixture-secret");
   await encryptOn(panel);

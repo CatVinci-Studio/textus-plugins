@@ -47,6 +47,8 @@ export interface SendOptions {
   repeat?: boolean;
   /** Told of a send that may have landed unanswered. */
   unsure?: () => void;
+  /** False where the body carries its own permission (Kodo's upload). */
+  signed?: boolean;
 }
 
 /** At most `concurrent` requests at once, started `gap` ms apart. */
@@ -157,14 +159,20 @@ export class Requester {
     url: string,
     body?: Uint8Array,
     extra: Record<string, string> = {},
-    { repeat = REPEATABLE.has(method), unsure }: SendOptions = {},
+    {
+      repeat = REPEATABLE.has(method),
+      unsure,
+      signed = true,
+    }: SendOptions = {},
   ): Promise<Response> {
     let busyCount = 0;
     if (this.gaveUp) throw this.gaveUp;
     for (let attempt = 0; ; attempt++) {
       const quiet = this.quietUntil - this.clock();
       if (quiet > 0) await this.sleep(quiet);
-      const headers = await this.headers(method, url, body, extra);
+      const headers = signed
+        ? await this.headers(method, url, body, extra)
+        : { ...extra };
       try {
         this.budget?.take();
       } catch (error) {

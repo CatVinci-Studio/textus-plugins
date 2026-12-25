@@ -1,3 +1,4 @@
+import { providers } from "./config";
 import type { Config } from "./model";
 
 /**
@@ -21,7 +22,6 @@ type Carried = Pick<
   | "pathStyle"
   | "encrypt"
 >;
-const PROVIDERS: Config["provider"][] = ["s3", "webdav", "nutstore"];
 
 function toBase64Url(text: string) {
   const bytes = new TextEncoder().encode(text);
@@ -68,7 +68,7 @@ export function readSetupCode(text: string): Carried | null {
   const p = parsed as Record<string, unknown>;
   const field = (key: string) =>
     typeof p[key] === "string" ? (p[key] as string) : "";
-  if (!PROVIDERS.includes(p.provider as Config["provider"])) return null;
+  if (!Object.hasOwn(providers, field("provider"))) return null;
   return {
     provider: p.provider as Config["provider"],
     // A code from before 0.12 is a folder in Textus's format.

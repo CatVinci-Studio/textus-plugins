@@ -1,6 +1,6 @@
 # 클라우드 동기화
 
-내 S3 호환 저장소, WebDAV 또는 Nutstore를 거쳐 여러 컴퓨터의 폴더를 똑같이 유지합니다. 이전 버전은 클라우드에 보관되고, 원하면 각 기기를 떠나기 전에 암호화합니다.
+내 S3 호환 저장소, Qiniu Kodo, WebDAV 또는 Nutstore를 거쳐 여러 컴퓨터의 폴더를 똑같이 유지합니다. 이전 버전은 클라우드에 보관되고, 원하면 각 기기를 떠나기 전에 암호화합니다.
 
 종단 간 암호화를 켜면 저장소 서비스는 파일 내용도, 파일 이름도 볼 수 없습니다.
 클라우드 동기화에는 Textus 1.4.1 이상이 필요합니다.
@@ -265,7 +265,9 @@ PBKDF2, HKDF, HMAC, AES-GCM API와 대조해 확인합니다.
 
 ## 중단된 동기화
 
-원격 잠금으로 기기들이 차례로 동기화합니다. S3는 `If-None-Match: *`를 쓰고,
+원격 잠금으로 기기들이 차례로 동기화합니다. S3는 `If-None-Match: *`를 씁니다. Qiniu Kodo의 S3 주소는 있는 잠금을 덮어쓰므로, Kodo는
+Qiniu 업로드 호스트에 `insertOnly` 업로드 토큰으로 잠금을 만들고 두 번째는 거절됩니다(614).
+읽기와 삭제는 그대로 S3 주소로 갑니다.
 WebDAV는 임시 업로드 뒤 `Overwrite: F`로 `MOVE`를 씁니다. 대상이 이미 있을 때
 Nutstore가 돌려주는 409 응답도 처리합니다. 연결 테스트는 동기화가 작업 공간
 데이터를 건드리기 전에 배타 잠금이 되는지 확인합니다. 목록 API나 끝없는 폴더
@@ -332,6 +334,7 @@ Go 소스나 PostgreSQL 백업 형식은 복사하지 않았습니다.
 
 ## 변경 내역
 
+- **0.13.0** - Sync through Qiniu Kodo: pick **Qiniu Kodo**, then your bucket's region from the list, and enter the bucket and an access key. As with the other services, two devices never sync into it at once. Thanks to @phonedu.
 - **0.12.1** - A new icon, in the same look as the other official plugins.
 - **0.12.0** - Nutstore works again: its HTTP 503 meant the account's quota (600 requests in 30 minutes) was spent, as a test on a real account showed. Cloud Sync now counts its requests per account and pauses before the quota, then goes on by itself when the half hour frees ("synced 420 of 1,300 files, continuing at 14:35"), so a big first sync proceeds in steps instead of failing; a block that comes anyway stops every request at once and is waited out. Syncs send about half the requests: about one per changed file plus one per folder (a first sync of 300 plain files: 321 instead of 628), one request at a time, 200 ms apart. **Plain files**, the new default for WebDAV and Nutstore connections, keeps the cloud folder as your files and folders, readable in Nutstore's web app and any other app; edits made there sync back, and a sync with nothing changed costs one listing. It has no end-to-end encryption or Cloud History. Existing connections keep their format; nothing is converted. **Recovery › Request log** records the requests a device sends (no names, keys or content) to copy into a bug report. A lock taken on WebDAV costs one request less.
 - **0.11.0** - A WebDAV or S3-compatible server can have a plain `http://` address, such as a NAS at home: a line under the address warns that the password and files then travel unencrypted. An `http://` address is never changed to `https://`, and a redirect from `https://` to `http://` is refused. `http://` addresses need Textus 1.4.9 or newer; an older Textus refuses them with a message, and `https://` addresses work as before.
