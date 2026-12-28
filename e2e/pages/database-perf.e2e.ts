@@ -1,6 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 import { appDir, receive } from "./page";
-import { cellOf, data, errors, table } from "./database-page";
+import { cellOf, pick, data, errors, table } from "./database-page";
 
 // catvinci.database's table at 500 rows: what moving the selection,
 // scrolling and saving a cell cost, read from Chromium's own counters
@@ -46,7 +46,7 @@ const log = (what: string, m: object) => console.log(`[perf] ${what} ${JSON.stri
 test("500 rows: a selection move lays nothing out", async ({ page }) => {
   await big(page);
   const measure = await metrics(page);
-  await cellOf(page, 0, "owner").click();
+  await pick(page, 0, "owner");
   const moves = 60;
   const m = await measure(async () => {
     for (let i = 0; i < moves; i++) await page.keyboard.press(i % 2 ? "ArrowRight" : "ArrowDown");
@@ -60,7 +60,7 @@ test("500 rows: a selection move lays nothing out", async ({ page }) => {
 
 test("500 rows: scrolling with a cell selected lays nothing out, frame after frame", async ({ page }) => {
   await big(page);
-  await cellOf(page, 2, "owner").click();
+  await pick(page, 2, "owner");
   const measure = await metrics(page);
   let frames: number[] = [];
   const m = await measure(async () => {

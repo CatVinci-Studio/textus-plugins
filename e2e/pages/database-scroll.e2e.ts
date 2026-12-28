@@ -54,10 +54,11 @@ async function scene(page: Page, sort: { key: string; desc: boolean }[], filters
       const tr = td && td.closest("tr");
       return { x: body.scrollLeft, y: body.scrollTop, rel: tr && tr.getAttribute("data-rel"), key: td && td.dataset.key, row: tr ? [...tr.parentElement!.children].indexOf(tr) : -1 };
     });
-  /** A click on the cell where it shows: no scroll by the pointer. */
+  /** A click on the cell where it shows, its edit left: only selected. */
   const pick = async (row: number, key: string) => {
     const box = (await cellOf(page, row, key).boundingBox())!;
     await page.mouse.click(box.x + 20, box.y + box.height / 2);
+    await page.keyboard.press("Escape");
   };
   return { answer, where, pick };
 }

@@ -159,6 +159,7 @@ window.databaseCellEdit = function (page) {
     editor.focus({ preventScroll: true });
     // Its start in sight, the whole value chosen to type over. Typed, the
     // caret stays after what was typed (an input method may be mid-word).
+    openedAt = typed ? 0 : performance.now();
     if (!typed) {
       editor.setSelectionRange(0, editor.value.length, "backward");
       editor.scrollTop = 0;
@@ -168,6 +169,13 @@ window.databaseCellEdit = function (page) {
 
   editor.addEventListener("input", () => {
     if (edit) layOver(edit.td);
+  });
+  // A double click's second press lands on the field its first one opened:
+  // the whole value stays chosen, not one word of it.
+  const DOUBLE_MS = 500;
+  let openedAt = 0;
+  editor.addEventListener("mousedown", (e) => {
+    if (edit && openedAt && e.button === 0 && performance.now() - openedAt < DOUBLE_MS) e.preventDefault();
   });
   // Ending the edit, the key is spent: the selection's keys (grid.js) don't
   // take it again.
