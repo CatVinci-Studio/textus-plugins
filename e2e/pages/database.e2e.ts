@@ -1,6 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 import { appDir, receive, sent } from "./page";
-import { cellOf, data, errors, sets, table, WIDE } from "./database-page";
+import { cellOf, pick, data, errors, sets, table, WIDE } from "./database-page";
 
 // catvinci.database's table, as a ```base block's page in a document (or
 // a .base file's tab): its cells edited in place, how many rows it shows,
@@ -217,7 +217,7 @@ test("a very long table in a document draws its rows as they are scrolled to, al
   await long(page, 400);
   expect(await drawnRows(page)).toBe(50);
   await expect(page.locator(".show-more")).toHaveCount(0);
-  await cellOf(page, 2, "owner").click();
+  await pick(page, 2, "owner");
   await page.evaluate(() => ((window as any).__first = document.querySelector(".tx-table tbody tr[data-rel]")));
   await expect.poll(async () => (await toEnd(page), drawnRows(page))).toBe(400);
   const rels = await page.locator(".tx-table tbody tr[data-rel]").evaluateAll((all) => all.map((r) => (r as HTMLElement).dataset.rel));
@@ -315,7 +315,7 @@ test("a column moves by its grip only; its head opens no drag, its rows none", a
 
 test("closed while a cell is typed in, what was typed is kept", async ({ page }) => {
   await table(page);
-  await cellOf(page, 0, "owner").click();
+  await pick(page, 0, "owner");
   await page.keyboard.type("Dee");
   await page.evaluate(() => (window as unknown as { __close: () => void }).__close());
   expect(await sets(page)).toEqual([{ type: "set", rel: "Tasks/Task 01.md", key: "owner", value: "Dee" }]);

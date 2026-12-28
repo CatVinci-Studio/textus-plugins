@@ -1,7 +1,7 @@
 {
   "id": "catvinci.database",
   "name": "%name%",
-  "version": "0.13.1",
+  "version": "0.14.0",
   "publisher": "catvinci",
   "author": "CatVinci Studio",
   "description": "%description%",

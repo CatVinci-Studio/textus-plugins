@@ -1,6 +1,6 @@
 // A database table's cells as Notion's: one cell selected (a ring on it),
-// or a block of them; a click selects, a double click, Enter or typing
-// edits; the arrows and Tab move, Shift with an arrow or a click makes a
+// or a block of them; a click edits (a drag or Shift-click selects a block,
+// Esc leaves the cell selected), as Enter or typing on a selected one does; the arrows and Tab move, Shift with an arrow or a click makes a
 // block; Esc goes back from editing to the cell and lets a block go;
 // Delete clears; copy and paste as tab-separated text, the way spreadsheets
 // share cells; undo and redo of what was changed here. One set of
@@ -88,7 +88,7 @@ window.databaseGrid = function (page) {
 
   /** `cell` selected (`extend`: the block from the anchor to it). */
   /** `byPointer`: the table doesn't scroll under the pointer, or the click
-   *  (a double click's second, a box's) would land on another cell. */
+   *  that follows the press would land on another cell. */
   function select(cell, extend, byPointer) {
     if (!cell) return;
     if (edit.editing()) edit.away();
@@ -321,9 +321,19 @@ window.databaseGrid = function (page) {
     if (cell && active && (cell.rel !== active.rel || cell.key !== active.key)) select(cell, true, true);
   });
   window.addEventListener("mouseup", () => (dragging = false));
+  // A click edits the cell pressed; not one that ended a drag or was made
+  // with a key held. A checkbox's cell takes a double click beside its box,
+  // so that a click near it changes nothing.
+  body.addEventListener("click", (e) => {
+    const cell = at(e.target.closest(".tx-table tbody td"));
+    if (!cell || edit.editing() || e.shiftKey || e.metaKey || e.ctrlKey || e.altKey || e.target.closest("a, button, input")) return;
+    if (page.typeOf(cell.key) === "checkbox") return;
+    const same = (c) => c && c.rel === cell.rel && c.key === cell.key;
+    if (same(active) && same(anchor)) activate(false);
+  });
   body.addEventListener("dblclick", (e) => {
     const cell = at(e.target.closest(".tx-table tbody td"));
-    if (!cell || e.target.closest("a, button, input")) return;
+    if (!cell || page.typeOf(cell.key) !== "checkbox" || e.target.closest("a, button, input")) return;
     select(cell, false, true);
     activate(false);
   });

@@ -1,6 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 import { receive, sent } from "./page";
-import { cellOf, data, errors, table, WIDE } from "./database-page";
+import { cellOf, pick, data, errors, table, WIDE } from "./database-page";
 
 // catvinci.database's frozen columns, as Notion's "Freeze up to column":
 // the title alone by default; a column's menu freezes the columns up to it
@@ -82,7 +82,7 @@ test("a cell reached by the arrows comes out from under the frozen columns and t
   await scene(page, 2);
   await page.setViewportSize({ width: 900, height: 600 });
   const titleRight = async () => (await page.locator('.tx-table th[data-key="status"]').boundingBox())!;
-  await cellOf(page, 20, "c").click();
+  await pick(page, 20, "c");
   await page.evaluate(() => document.getElementById("body")!.scrollBy(10000, 0));
   // Left, cell by cell, to the first column that scrolls: never under the frozen two.
   for (let i = 0; i < 4; i++) await page.keyboard.press("ArrowLeft");

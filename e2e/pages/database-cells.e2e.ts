@@ -1,6 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 import { appDir, receive, sent } from "./page";
-import { cellOf, data, errors, sets, table, WIDE } from "./database-page";
+import { cellOf, pick, data, errors, sets, table, WIDE } from "./database-page";
 
 // catvinci.database's table as Notion's: a cell selected, then edited in a
 // field floated over it; moving by keys, blocks of cells, copy and paste,
@@ -28,16 +28,45 @@ const longTitle = (n = 12) => {
   return d;
 };
 
-test("a click selects a cell: one square ring inside it, and it isn't edited", async ({ page }) => {
+test("a click edits a cell, its whole value chosen; Esc leaves it selected: one square ring inside it", async ({ page }) => {
   await table(page);
   await cellOf(page, 1, "owner").click();
-  await expect(cellOf(page, 1, "owner")).toHaveClass(/active/);
+  await expect(editor(page)).toHaveValue("Ana");
+  const chosen = () => editor(page).evaluate((t: HTMLTextAreaElement) => t.value.slice(t.selectionStart, t.selectionEnd));
+  expect(await chosen()).toBe("Ana");
+  await page.keyboard.press("Escape");
   await expect(editor(page)).toHaveCount(0);
+  await expect(cellOf(page, 1, "owner")).toHaveClass(/active/);
   expect(await ring(page, 1, "owner")).toEqual(["solid", "2px", "-2px"]);
-  // The title is a cell like the others: selected, not renamed.
+  // A click on the next cell keeps what was typed and edits that one.
+  await cellOf(page, 1, "owner").click();
+  await page.keyboard.type("Zoe");
   await cellOf(page, 2, "name").click();
-  await expect(cellOf(page, 2, "name")).toHaveClass(/active/);
+  await expect(cellOf(page, 2, "name")).toHaveClass(/editing/);
   await expect(cellOf(page, 1, "owner")).not.toHaveClass(/active/);
+  expect(await sets(page)).toEqual([{ type: "set", rel: "Tasks/Task 02.md", key: "owner", value: "Zoe" }]);
+  await page.keyboard.press("Escape");
+  // A double click, as it was before: the whole value, not a word of it.
+  await cellOf(page, 3, "due").dblclick();
+  await expect(cellOf(page, 3, "due")).toHaveClass(/editing/);
+  expect(await chosen()).toMatch(/^\d{4}-\d\d-\d\d$/);
+});
+
+test("a drag or a Shift-click selects a block and edits nothing", async ({ page }) => {
+  await table(page);
+  const box = async (row: number, key: string) => (await cellOf(page, row, key).boundingBox())!;
+  const a = await box(1, "owner");
+  const b = await box(3, "due");
+  await page.mouse.move(a.x + 10, a.y + 10);
+  await page.mouse.down();
+  await page.mouse.move(b.x + 10, b.y + 10, { steps: 5 });
+  await page.mouse.up();
+  await expect(page.locator(".tx-table td.in-range")).toHaveCount(6);
+  await expect(editor(page)).toHaveCount(0);
+  await cellOf(page, 5, "owner").click();
+  await cellOf(page, 6, "due").click({ modifiers: ["Shift"] });
+  await expect(page.locator(".tx-table td.in-range")).toHaveCount(4);
+  await expect(editor(page)).toHaveCount(0);
   expect(await sets(page)).toEqual([]);
 });
 
@@ -46,6 +75,7 @@ test("one ring only, inside the cell, with Textus's own focus rings round the pa
   await table(page, 12, { app: true });
   const owner = cellOf(page, 1, "owner");
   await owner.click();
+  await page.keyboard.press("Escape");
   await page.keyboard.press("ArrowDown");
   expect(await ring(page, 2, "owner")).toEqual(["solid", "2px", "-2px"]);
   // The field waiting over it draws none.
@@ -90,9 +120,9 @@ test("a long title is edited in a field over its cell: from its start, wrapping,
   expect(await sets(page)).toEqual([{ type: "renamePage", rel: "Tasks/Task 01.md", title: LONG + " too" }]);
 });
 
-test("typing on a selected cell edits it from what was typed; Enter or a double click edit what is there", async ({ page }) => {
+test("typing on a selected cell edits it from what was typed; Enter edits what is there", async ({ page }) => {
   await table(page);
-  await cellOf(page, 0, "owner").click();
+  await pick(page, 0, "owner");
   await page.keyboard.type("Zoe");
   await expect(editor(page)).toHaveValue("Zoe");
   await page.keyboard.press("Enter");
@@ -105,10 +135,10 @@ test("typing on a selected cell edits it from what was typed; Enter or a double 
   await expect(cellOf(page, 1, "owner")).toHaveClass(/active/);
   // A number column takes only a number.
   await receive(page, { ...data(12), data: { ...data(12).data, columns: ["status", "owner", "due", "n"], types: { ...data(12).data.types, n: "number" } } });
-  await cellOf(page, 0, "n").click();
+  await pick(page, 0, "n");
   await page.keyboard.type("x1");
   await page.keyboard.press("Enter");
-  await cellOf(page, 0, "n").click();
+  await pick(page, 0, "n");
   await page.keyboard.type("05");
   await page.keyboard.press("Enter");
   expect((await sets(page)).slice(1)).toEqual([{ type: "set", rel: "Tasks/Task 01.md", key: "n", value: 5 }]);
@@ -117,7 +147,7 @@ test("typing on a selected cell edits it from what was typed; Enter or a double 
 test("an input method's word typed on a selected cell goes into its edit whole", async ({ page, browserName }) => {
   test.skip(browserName !== "chromium", "input method events are driven through Chromium's protocol");
   await table(page);
-  await cellOf(page, 0, "owner").click();
+  await pick(page, 0, "owner");
   const cdp = await page.context().newCDPSession(page);
   await cdp.send("Input.imeSetComposition", { text: "ni", selectionStart: 2, selectionEnd: 2 });
   await expect(editor(page)).toBeVisible();
@@ -130,7 +160,7 @@ test("an input method's word typed on a selected cell goes into its edit whole",
 
 test("arrows move, Shift with an arrow or a click makes a block; Delete clears it as one step, undone and redone", async ({ page }) => {
   await table(page);
-  await cellOf(page, 0, "owner").click();
+  await pick(page, 0, "owner");
   await page.keyboard.press("ArrowRight");
   await expect(cellOf(page, 0, "due")).toHaveClass(/active/);
   await page.keyboard.press("ArrowLeft");
@@ -171,7 +201,7 @@ test("cells copy and paste as tab-separated text; a paste is one step to undo", 
   // Two rows pasted from a selected cell on; what a column can't hold
   // (not a date) is passed over, and the table's edge ends it.
   await clipboard(page, 'Bo\t2026-01-02\textra\n"Cy, Jr"\tnot a date\n');
-  await cellOf(page, 4, "owner").click();
+  await pick(page, 4, "owner");
   await page.keyboard.press("ControlOrMeta+v");
   const pasted = [
     { rel: "Tasks/Task 05.md", key: "owner", value: "Bo" },
@@ -306,7 +336,7 @@ test("rows that change places while a cell is edited: the value and the selectio
 test("a key pressed just after a scroll finds the unseen field already on the selected cell", async ({ page }) => {
   await page.setViewportSize({ width: 900, height: 300 });
   await table(page, 30, { inTab: true });
-  await cellOf(page, 3, "owner").click();
+  await pick(page, 3, "owner");
   const off = await page.evaluate(() => {
     const body = document.getElementById("body")!;
     body.scrollTop += 60;
@@ -320,7 +350,7 @@ test("a key pressed just after a scroll finds the unseen field already on the se
   expect(off.map((n) => Math.round(Math.abs(n)))).toEqual([0, 0]);
 });
 
-test("a checkbox toggles by a click on it or Space; a select's menu opens on Enter", async ({ page }) => {
+test("a checkbox toggles by a click on it or Space; beside it a click only selects; a select's menu opens on a click or Enter", async ({ page }) => {
   const asked: unknown[] = [];
   await page.exposeFunction("__asked", (items: unknown) => asked.push(items));
   await table(page);
@@ -337,12 +367,20 @@ test("a checkbox toggles by a click on it or Space; a select's menu opens on Ent
     api.menu = async (items: unknown) => ((window as any).__asked(items), "Done");
   });
   await cellOf(page, 0, "status").click();
-  expect(asked).toHaveLength(0);
-  await page.keyboard.press("Enter");
   await expect.poll(async () => (await sets(page)).at(-1)).toEqual({ type: "set", rel: "Tasks/Task 01.md", key: "status", value: "Done" });
+  expect(asked).toHaveLength(1);
+  await page.keyboard.press("ArrowDown");
+  await page.keyboard.press("ArrowDown");
+  await page.keyboard.press("Enter");
+  await expect.poll(async () => (await sets(page)).at(-1)).toEqual({ type: "set", rel: "Tasks/Task 03.md", key: "status", value: "Done" });
+  const before = (await sets(page)).length;
+  const done = (await cellOf(page, 4, "done").boundingBox())!;
+  await page.mouse.click(done.x + done.width - 4, done.y + done.height / 2);
+  await expect(cellOf(page, 4, "done")).toHaveClass(/active/);
+  expect(await sets(page)).toHaveLength(before);
 });
 
-test("a click on a cell partly out of sight selects it where it is: the rows don't scroll under the pointer", async ({ page }) => {
+test("a click on a cell partly out of sight edits it, brought whole into sight", async ({ page }) => {
   await page.setViewportSize({ width: 700, height: 400 });
   await table(page, 12, {}, WIDE);
   const due = cellOf(page, 1, "due");
@@ -357,7 +395,7 @@ test("a click on a cell partly out of sight selects it where it is: the rows don
 
 test("a click outside the table lets the selection go", async ({ page }) => {
   await table(page);
-  await cellOf(page, 0, "owner").click();
+  await pick(page, 0, "owner");
   await expect(cellOf(page, 0, "owner")).toHaveClass(/active/);
   await page.locator("#count").click({ force: true });
   await expect(page.locator(".tx-table td.active")).toHaveCount(0);

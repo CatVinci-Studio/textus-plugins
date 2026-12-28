@@ -45,4 +45,8 @@ export async function table(page: Page, n = 12, options: { inTab?: boolean; api?
 export const cellOf = (page: Page, row: number, key: string) =>
   page.locator(".tx-table tbody tr[data-rel]").nth(row).locator(`td[data-key="${key}"]`);
 export const sets = async (page: Page) => (await sent(page)).filter((m: any) => m.type === "set" || m.type === "setMany" || m.type === "renamePage");
-
+/** The cell selected, not edited: a click edits it, Esc leaves it so. */
+export const pick = async (page: Page, row: number, key: string) => {
+  await cellOf(page, row, key).click();
+  await page.keyboard.press("Escape");
+};
